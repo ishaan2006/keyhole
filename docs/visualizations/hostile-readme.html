@@ -28,7 +28,7 @@ p{margin:0}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+@media (max-width:620px){.grid3{grid-template-columns:minmax(0,1fr)}}
 button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--accent)}
 button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -44,9 +44,9 @@ pre{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all
 .note{margin-top:8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;font-size:12.5px}
 
 .cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:10px}
-@media (max-width:640px){.cols{grid-template-columns:1fr}}
+@media (max-width:640px){.cols{grid-template-columns:minmax(0,1fr)}}
 textarea{width:100%;height:268px;resize:vertical;font:11.5px/1.5 var(--mono)}
-.tabs{display:flex;gap:4px;margin-bottom:6px}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
 .pane{height:268px;overflow:auto}
 #stopped{list-style:none;margin:0;padding:0}
 #stopped li{padding:5px 0;border-top:1px solid var(--line);font-size:12.5px}

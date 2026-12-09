@@ -27,7 +27,7 @@ p{margin:0}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+@media (max-width:620px){.grid3{grid-template-columns:minmax(0,1fr)}}
 button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--accent)}
 button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
@@ -47,9 +47,9 @@ pre{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all
 .commit.pin{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
 .commit.head{border-color:var(--ink)}
 .arrow{color:var(--muted);font-size:11px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-@media (max-width:620px){.two{grid-template-columns:1fr}}
-.code{font:11.5px/1.6 var(--mono);margin-top:8px;border-radius:7px;background:var(--soft);padding:6px 0;min-height:76px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+@media (max-width:620px){.two{grid-template-columns:minmax(0,1fr)}}
+.code{font:11.5px/1.6 var(--mono);margin-top:8px;overflow-x:auto;border-radius:7px;background:var(--soft);padding:6px 0;min-height:76px}
 .code div{display:flex;padding:0 8px;white-space:pre}
 .code div span:first-child{color:var(--muted);width:2.2em;flex:none;user-select:none}
 .code div.sel{background:var(--accent-soft)}

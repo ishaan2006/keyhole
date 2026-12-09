@@ -28,7 +28,7 @@ p{margin:0}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+@media (max-width:620px){.grid3{grid-template-columns:minmax(0,1fr)}}
 button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button:hover:not(:disabled){border-color:var(--accent)}
 button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
