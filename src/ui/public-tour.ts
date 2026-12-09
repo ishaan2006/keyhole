@@ -1,15 +1,46 @@
 import { h } from "../dom";
-import { GitHubClient } from "../github";
+import { findReadme, isMarkdown, MAX_PREVIEW_BYTES } from "../files";
+import { GitHubClient, type TreeEntry } from "../github";
 import type { Tour } from "../tour";
 import { brand, notice, REPO, spinner } from "./common";
 import { demoTours } from "./demo-tours";
+import { renderMarkdown } from "./markdown";
 import { repoTourList } from "./tour-list";
 import { openTourFile, tourReader, tourSources } from "./tours";
+
+const imageUrls: string[] = [];
+
+/** The repository's top-level README, shown under the tour list like GitHub's repository page. */
+async function readmeSection(client: GitHubClient, owner: string, repo: string, commit: string, files: Map<string, TreeEntry>) {
+  const readme = findReadme([...files.values()].filter(entry => !entry.path.includes("/")));
+  if (!readme || (readme.size ?? 0) > MAX_PREVIEW_BYTES) return undefined;
+  const box = h("article", {class: "readme"}, h("div", {class: "file-head"}, h("strong", null, readme.path)), spinner("Loading README"));
+  try {
+    const text = new TextDecoder().decode(await client.getBlob(readme.sha));
+    box.lastChild?.remove();
+    box.append(isMarkdown(readme.path)
+      ? renderMarkdown(text, readme.path, {
+        link: path => `https://github.com/${owner}/${repo}/blob/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`,
+        entry: path => files.get(path),
+        load: sha => client.getBlob(sha),
+        objectUrl: (bytes, type) => {
+          const url = URL.createObjectURL(new Blob([bytes as BlobPart], {type}));
+          imageUrls.push(url);
+          return url;
+        },
+      })
+      : h("pre", {class: "src"}, text));
+  } catch {
+    return undefined;
+  }
+  return box;
+}
 
 export async function renderPublicTour(root: HTMLElement, hash: string) {
   const main = h("main", {class: "page"}, spinner("Opening tour"));
   root.append(h("header", {class: "topbar"}, brand()), main);
   document.title = "Guided tours · Keyhole";
+  while (imageUrls.length) URL.revokeObjectURL(imageUrls.pop()!);
   try {
     const demo = hash === "#/demo" || hash.startsWith("#/demo/");
     const match = /^#\/tour\/([\w-]+)\/([\w.-]+)\/([0-9a-f]{40})(?:\/([^/]+))?$/.exec(hash);
@@ -27,6 +58,8 @@ export async function renderPublicTour(root: HTMLElement, hash: string) {
       if (!match[4]) {
         main.replaceChildren(repoTourList(client, files.values(), path => back + "/" + encodeURIComponent(path.split("/").pop()!))
           ?? notice("info", "This revision has no guided tours."));
+        const readme = await readmeSection(client, owner, repo, match[3], files);
+        if (readme && main.isConnected) main.append(readme);
         return;
       }
       const name = decodeURIComponent(match[4]);

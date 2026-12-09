@@ -1,6 +1,4 @@
-import DOMPurify from "dompurify";
 import hljs from "highlight.js/lib/common";
-import { marked } from "marked";
 import { zipSync } from "fflate";
 import { clear, downloadBytes, formatBytes, h, relativeTime } from "../dom";
 import {
@@ -13,11 +11,11 @@ import {
   listDir,
   looksBinary,
   MAX_PREVIEW_BYTES,
-  resolveRepoLink,
 } from "../files";
 import { GitHubClient, GitHubError, type CommitInfo, type RepoInfo, type TreeEntry } from "../github";
 import { decodeShare, isEncrypted, shareHash, WrongPassphraseError, type Share } from "../link";
 import { brand, logo, notice, spinner } from "./common";
+import { renderMarkdown } from "./markdown";
 
 import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
@@ -440,41 +438,12 @@ function codeBlock(text: string, lang: string | undefined) {
 }
 
 function markdown(s: Session, fromPath: string, text: string) {
-  const el = h("div", { class: "markdown" });
-  const html = marked.parse(text, { gfm: true, async: false }) as string;
-  el.innerHTML = DOMPurify.sanitize(html, { FORBID_TAGS: ["style", "form", "input", "button"], FORBID_ATTR: ["style"] });
-
-  for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-    const href = a.getAttribute("href")!;
-    const target = resolveRepoLink(fromPath, href);
-    if (target !== undefined) {
-      a.setAttribute("href", shareHash(s.payload, target, s.ref));
-    } else if (!href.startsWith("#")) {
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-    }
-  }
-  for (const img of el.querySelectorAll<HTMLImageElement>("img[src]")) {
-    img.referrerPolicy = "no-referrer";
-    img.loading = "lazy";
-    const target = resolveRepoLink(fromPath, img.getAttribute("src")!);
-    if (target === undefined) continue;
-    const entry = s.byPath.get(target);
-    img.removeAttribute("src");
-    if (!entry || entry.type !== "blob") continue;
-    s.client.getBlob(entry.sha).then(
-      (b) => (img.src = blobUrl(b, imageMime(target) ?? "application/octet-stream")),
-      () => {},
-    );
-  }
-  for (const c of el.querySelectorAll<HTMLElement>("pre code")) {
-    const m = /language-([\w-]+)/.exec(c.className);
-    if (m && hljs.getLanguage(m[1])) {
-      c.innerHTML = hljs.highlight(c.textContent ?? "", { language: m[1], ignoreIllegals: true }).value;
-      c.classList.add("hljs");
-    }
-  }
-  return el;
+  return renderMarkdown(text, fromPath, {
+    link: (target) => shareHash(s.payload, target, s.ref),
+    entry: (path) => s.byPath.get(path),
+    load: (sha) => s.client.getBlob(sha),
+    objectUrl: blobUrl,
+  });
 }
 
 // ---------------------------------------------------------------------------

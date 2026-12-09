@@ -57,4 +57,4 @@ For public repositories, anyone can construct a credential-free link:
 https://ishaan2006.github.io/keyhole/#/tour/OWNER/REPO/MANIFEST_COMMIT/FILENAME.json
 ```
 
-Omit `/FILENAME.json` to share the menu of all tours in that revision. Use the full SHA of the commit containing the manifest in the URL. Inside the manifest, pin the earlier source commit you inspected. URL-encode the filename if needed. Public tours read GitHub anonymously and share its unauthenticated API rate limit. Private tours use the repository token in the share link.
+Omit `/FILENAME.json` to share the menu of all tours in that revision. The menu also shows the repository's top-level README below the tour list. Use the full SHA of the commit containing the manifest in the URL. Inside the manifest, pin the earlier source commit you inspected. URL-encode the filename if needed. Public tours read GitHub anonymously and share its unauthenticated API rate limit. Private tours use the repository token in the share link.
