@@ -2,7 +2,7 @@
   "version": 1,
   "title": "A viewer for untrusted repos",
   "description": "A shared repo can contain anything. See how the page that holds the token keeps a hostile README, a tracking pixel or a tour visualization from reaching it.",
-  "commit": "a518232c465b557bd34d16b10ec5793da4921970",
+  "commit": "696c74f2cadbea5e6c4420007adb743d868d275c",
   "stops": [
     {
       "title": "A page that can only talk to GitHub",

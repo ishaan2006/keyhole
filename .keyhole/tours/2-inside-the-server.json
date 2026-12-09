@@ -2,7 +2,7 @@
   "version": 1,
   "title": "Inside the Keyhole server",
   "description": "Follow a viewer's request through the optional Cloudflare Worker: branch and folder limits, hidden commits, per-link rate limits and one-hour GitHub App tokens.",
-  "commit": "a518232c465b557bd34d16b10ec5793da4921970",
+  "commit": "696c74f2cadbea5e6c4420007adb743d868d275c",
   "stops": [
     {
       "title": "One door for viewers",
