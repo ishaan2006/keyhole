@@ -31,6 +31,8 @@ function csp(): Plugin {
 // KEYHOLE_BASE to that path; locally and on custom domains it stays "/".
 export default defineConfig({
   base: process.env.KEYHOLE_BASE ?? "/",
+  // "owner/repo" of the copy being built, so forks link to themselves.
+  define: {__KEYHOLE_REPO__: JSON.stringify(process.env.KEYHOLE_REPO ?? "ishaan2006/keyhole")},
   plugins: [csp()],
   build: {
     target: "es2022",

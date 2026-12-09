@@ -1,7 +1,7 @@
 import { h } from "../dom";
 import { GitHubClient } from "../github";
 import type { Tour } from "../tour";
-import { brand, notice, spinner } from "./common";
+import { brand, notice, REPO, spinner } from "./common";
 import { demoTours } from "./demo-tours";
 import { repoTourList } from "./tour-list";
 import { openTourFile, tourReader, tourSources } from "./tours";
@@ -14,8 +14,9 @@ export async function renderPublicTour(root: HTMLElement, hash: string) {
     const demo = hash === "#/demo" || hash.startsWith("#/demo/");
     const match = /^#\/tour\/([\w-]+)\/([\w.-]+)\/([0-9a-f]{40})(?:\/([^/]+))?$/.exec(hash);
     if (!demo && !match) throw new Error("This tour link needs an owner, repository and full commit SHA.");
-    const owner = match?.[1] ?? "ishaan2006";
-    const repo = match?.[2] ?? "keyhole";
+    const [ownDemo, ownRepo] = REPO.split("/");
+    const owner = match?.[1] ?? ownDemo;
+    const repo = match?.[2] ?? ownRepo;
     const client = new GitHubClient(undefined, owner, repo);
     const sources = tourSources(client);
     let tour: Tour;

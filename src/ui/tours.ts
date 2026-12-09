@@ -3,7 +3,7 @@ import { languageFor } from "../files";
 import { downloadBytes, formatBytes, h } from "../dom";
 import { GitHubClient, type TreeEntry } from "../github";
 import { excerpt, parseTour, readTour, sourceLines, SOURCE_BYTES, TOUR_BYTES, type Tour, type TourStop, VISUAL_BYTES, visualMime } from "../tour";
-import { notice, spinner } from "./common";
+import { notice, REPO_URL, spinner } from "./common";
 
 import { tourFigure } from "./tour-visualization";
 
@@ -234,7 +234,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   }
   details.append(h("summary", null, initial ? "Edit this tour" : "Create a guided tour"),
     h("p", null, "Choose the lines a reader should see and explain what happens there. Source revision ", revision, "."),
-    h("p", {class: "small"}, h("a", {href: "https://github.com/ishaan2006/keyhole/blob/main/docs/TOURS.md", target: "_blank", rel: "noreferrer"}, "Authoring tours with an agent")),
+    h("p", {class: "small"}, h("a", {href: `${REPO_URL}/blob/main/docs/TOURS.md`, target: "_blank", rel: "noreferrer"}, "Authoring tours with an agent")),
     field("Import tour JSON", importFile), field("Tour title", title), field("What will readers learn? (optional)", description), fileList, visualList, rows,
     h("div", {class: "actions"}, action("Add stop", () => add()), action("Preview tour", () => finish(false)), action("Download tour JSON", () => finish(true))), status);
   details.addEventListener("input", event => {

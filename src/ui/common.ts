@@ -36,4 +36,6 @@ export function spinner(label = "Loading"): HTMLDivElement {
   return h("div", { class: "loading", role: "status" }, h("span", { class: "spin" }), label);
 }
 
-export const REPO_URL = "https://github.com/ishaan2006/keyhole";
+/** "owner/repo" of this deployment; the deploy workflow sets it, so forks point at themselves. */
+export const REPO = typeof __KEYHOLE_REPO__ === "string" ? __KEYHOLE_REPO__ : "ishaan2006/keyhole";
+export const REPO_URL = "https://github.com/" + REPO;

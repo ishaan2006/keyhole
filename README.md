@@ -56,6 +56,8 @@ npm run build      # static site in dist/
 
 ### Host your own (free)
 
+Keyhole is meant to run from your own account, so your tokens only ever reach a site you control. The deploy workflow passes your repository name to the build, so the "Source" link, the security link and the demo all point at your copy with no edits.
+
 1. Fork this repo.
 2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
 3. Push to `main`. The workflow tests, builds and deploys to `https://<you>.github.io/<repo>/`.
