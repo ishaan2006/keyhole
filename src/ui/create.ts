@@ -273,6 +273,8 @@ export function renderCreate(root: HTMLElement): void {
       { class: "page create" },
       h("h1", null, "Create a share link"),
       h("p", { class: "lede" }, "Everything on this page runs in your browser. Your token goes only to api.github.com."),
+      notice("info", "This link will contain a read-only token that a technical viewer can extract. To keep the token out of the link, ",
+        h("a", { href: "#/server" }, "share through your own Keyhole server"), "."),
       h("section", { class: "step" },
         h("h2", null, h("span", { class: "num" }, "1"), "Pick the repo"),
         field("Repository", repoInput),
@@ -296,7 +298,7 @@ export function renderCreate(root: HTMLElement): void {
   repoInput.focus();
 }
 
-function field(label: string, control: HTMLElement, hint?: string): HTMLDivElement {
+export function field(label: string, control: HTMLElement, hint?: string): HTMLDivElement {
   const id = control.id || undefined;
   return h("div", { class: "field" }, h("label", { for: id }, label), control, hint ? h("small", null, hint) : null);
 }

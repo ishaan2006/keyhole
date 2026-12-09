@@ -13,8 +13,8 @@ import {
   MAX_PREVIEW_BYTES,
 } from "../files";
 import { GitHubClient, GitHubError, type CommitInfo, type RepoInfo, type TreeEntry } from "../github";
-import { decodeShare, isEncrypted, shareHash, WrongPassphraseError, type Share } from "../link";
-import { brand, logo, notice, spinner } from "./common";
+import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, shareHash, WrongPassphraseError, type Share } from "../link";
+import { brand, logo, notice, SERVERS, spinner } from "./common";
 import { renderMarkdown } from "./markdown";
 
 import { repoTourList } from "./tour-list";
@@ -59,8 +59,10 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
   document.title = "Shared repository · Keyhole";
 
   let share: Share;
+  let client: GitHubClient | undefined;
   try {
-    share = isEncrypted(payload) ? await askPassphrase(root, payload) : await decodeShare(payload);
+    if (isServerLink(payload)) ({ share, client } = await openServerLink(payload));
+    else share = isEncrypted(payload) ? await askPassphrase(root, payload) : await decodeShare(payload);
   } catch (e) {
     return fatal(root, e instanceof Error ? e.message : String(e));
   }
@@ -69,7 +71,7 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
   root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner(`Opening ${share.owner}/${share.repo}`)));
 
   try {
-    const client = new GitHubClient(share.token, share.owner, share.repo);
+    client ??= new GitHubClient(share.token, share.owner, share.repo);
     const repo = await client.getRepo();
     const ref = routeRef || share.ref || repo.defaultBranch;
     session = await loadRef({ payload, share, client, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
@@ -77,6 +79,35 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
   } catch (e) {
     fatal(root, e instanceof Error ? e.message : String(e), share);
   }
+}
+
+/** A `k.` link holds no token: the owner's Keyhole server adds it when it forwards each request to GitHub. */
+async function openServerLink(payload: string): Promise<{ share: Share; client: GitHubClient }> {
+  const { server, id } = decodeServerShare(payload);
+  if (!SERVERS.includes(server)) {
+    throw new LinkError(`This copy of Keyhole isn't set up to use the server ${new URL(server).host}. Open the link on the Keyhole site it was made with.`);
+  }
+  const base = `${server}/l/${id}`;
+  let res: Response;
+  try {
+    res = await fetch(`${base}/info`, { credentials: "omit", referrerPolicy: "no-referrer" });
+  } catch {
+    throw new LinkError("Could not reach the owner's Keyhole server. Check your connection and try again.");
+  }
+  if (res.status === 401) throw new LinkError("This link has expired or been revoked by its owner.");
+  if (!res.ok) throw new LinkError(`The owner's Keyhole server returned an error (${res.status}).`);
+  const info = (await res.json()) as { owner?: unknown; repo?: unknown; ref?: unknown; label?: unknown; createdAt?: unknown; expiresAt?: unknown };
+  if (typeof info.owner !== "string" || typeof info.repo !== "string") throw new LinkError("The owner's Keyhole server sent an unexpected reply.");
+  const share: Share = {
+    owner: info.owner,
+    repo: info.repo,
+    token: "",
+    ref: typeof info.ref === "string" ? info.ref : undefined,
+    label: typeof info.label === "string" ? info.label : undefined,
+    createdAt: typeof info.createdAt === "number" ? info.createdAt : 0,
+    expiresAt: typeof info.expiresAt === "number" ? info.expiresAt : undefined,
+  };
+  return { share, client: new GitHubClient(undefined, share.owner, share.repo, undefined, base) };
 }
 
 async function loadRef(s: Session, ref: string): Promise<Session> {
@@ -134,7 +165,7 @@ function fatal(root: HTMLElement, message: string, share?: Share) {
       { class: "page narrow" },
       h("h1", null, "Can't open this link"),
       notice("error", message),
-      expired ? h("p", { class: "muted" }, `The token in this link expired ${relativeTime(share!.expiresAt!)}. Ask the owner for a new link.`) : null,
+      expired ? h("p", { class: "muted" }, `This link expired ${relativeTime(share!.expiresAt!)}. Ask the owner for a new one.`) : null,
       h("p", { class: "muted" }, "If you were sent this link, ask the owner for a new one."),
     ),
   );

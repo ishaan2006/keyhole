@@ -30,6 +30,8 @@ jobs:
           # Project sites live at https://<user>.github.io/<repo>/.
           # If you use a custom domain, set this to "/".
           KEYHOLE_REPO: ${{ github.repository }}
+          # Optional: your Keyhole server's URL (Settings → Secrets and variables → Actions → Variables).
+          KEYHOLE_SERVERS: ${{ vars.KEYHOLE_SERVER_URL }}
           KEYHOLE_BASE: /${{ github.event.repository.name }}/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         if: github.event_name != 'pull_request'

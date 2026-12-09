@@ -52,10 +52,12 @@ export class GitHubClient {
     readonly owner: string,
     readonly repo: string,
     private fetchImpl: typeof fetch = (...a) => fetch(...a),
+    /** A Keyhole server's link endpoint, which adds the token on the server; defaults to GitHub itself. */
+    private apiBase: string = API,
   ) {}
 
   private get base() {
-    return `${API}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
+    return `${this.apiBase}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
   }
 
   private async request<T>(url: string): Promise<T> {

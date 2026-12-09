@@ -124,3 +124,27 @@ describe("tokens", () => {
     expect(u.searchParams.get("name")!.length).toBeLessThanOrEqual(40);
   });
 });
+
+describe("server links", () => {
+  const id = "AbCdEfGhIjKlMnOpQrStUv";
+  it("round-trips and contains no token", async () => {
+    const { encodeServerShare, decodeServerShare, isServerLink, parseHash } = await import("../src/link");
+    const payload = encodeServerShare({ server: "https://keyhole.me.workers.dev/", id });
+    expect(isServerLink(payload)).toBe(true);
+    expect(decodeServerShare(payload)).toEqual({ server: "https://keyhole.me.workers.dev", id });
+    expect(payload).not.toMatch(/github_pat|ghp_/);
+    expect(parseHash(`#/s/${payload}/src/a.ts`)).toMatchObject({ kind: "share", payload, path: "src/a.ts" });
+  });
+  it("rejects unsafe server URLs and bad IDs", async () => {
+    const { encodeServerShare, decodeServerShare, normalizeServerUrl } = await import("../src/link");
+    for (const bad of ["http://example.com", "javascript:alert(1)", "https://u:p@example.com", "https://example.com/?x=1", "not a url"]) {
+      expect(() => normalizeServerUrl(bad)).toThrow();
+    }
+    expect(normalizeServerUrl("http://localhost:8787")).toBe("http://localhost:8787");
+    const { b64urlEncode } = await import("../src/link");
+    const enc = (o: object) => "k." + b64urlEncode(new TextEncoder().encode(JSON.stringify(o)));
+    expect(() => decodeServerShare(enc({ v: 1, w: "https://x.dev", i: "short" }))).toThrow();
+    expect(() => decodeServerShare(enc({ v: 2, w: "https://x.dev", i: id }))).toThrow();
+    expect(() => encodeServerShare({ server: "http://evil.com", id })).toThrow();
+  });
+});

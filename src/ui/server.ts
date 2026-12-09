@@ -1,0 +1,201 @@
+import { copyText, h, relativeTime } from "../dom";
+import { encodeServerShare, normalizeServerUrl, shareHash } from "../link";
+import { brand, notice, REPO_URL, SERVERS, spinner } from "./common";
+import { field, parseRepoInput } from "./create";
+
+interface ServerLink {
+  id: string;
+  owner: string;
+  repo: string;
+  ref?: string;
+  label?: string;
+  createdAt: number;
+  expiresAt?: number;
+}
+
+class ServerError extends Error {}
+
+/** Owner page for a Keyhole server: links hold only an ID, and the token stays on the server. */
+export function renderServer(root: HTMLElement): void {
+  document.title = "Share through your server · Keyhole";
+  const docs = h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md`, target: "_blank", rel: "noopener noreferrer" }, "set up a Keyhole server");
+
+  const main = h("main", { class: "page create" },
+    h("h1", null, "Share without the token in the link"),
+    h("p", { class: "lede" }, "Your Keyhole server keeps the GitHub token. Each link carries only a random ID, so viewers never see the token, and you can revoke one link without breaking the others."),
+  );
+  root.append(h("header", { class: "topbar" }, brand()), main);
+
+  if (!SERVERS.length) {
+    main.append(notice("info", "This copy of Keyhole isn't connected to a server yet. First ", docs, ", then set its URL as the KEYHOLE_SERVER_URL variable of your Keyhole repository and redeploy."),
+      h("p", null, h("a", { href: "#/new" }, "Create a regular share link instead")));
+    return;
+  }
+
+  const serverSelect = h("select", { id: "server" }, ...SERVERS.map((s) => h("option", { value: s }, s)));
+  const keyInput = h("input", { id: "admin-key", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Your server's ADMIN_KEY" });
+  const connectBtn = h("button", { type: "button", class: "btn btn-primary" }, "Connect");
+  const connectOut = h("div", { "aria-live": "polite" });
+  const manage = h("div", { hidden: true });
+
+  let server = "";
+  let adminKey = ""; // held in memory only, like share tokens
+
+  async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+    let res: Response;
+    try {
+      res = await fetch(server + path, {
+        method,
+        headers: { Authorization: `Bearer ${adminKey}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+    } catch {
+      throw new ServerError("Could not reach the server. Check the URL, and that its ALLOWED_ORIGINS includes " + location.origin + ".");
+    }
+    if (res.status === 204) return undefined as T;
+    const data = (await res.json().catch(() => ({}))) as { message?: string };
+    if (!res.ok) throw new ServerError(data.message ?? `The server returned an error (${res.status}).`);
+    return data as T;
+  }
+
+  const linkUrl = (id: string) => `${location.origin}${location.pathname}${shareHash(encodeServerShare({ server, id }))}`;
+
+  function copyButton(url: string, label = "Copy link") {
+    const btn = h("button", { type: "button", class: "btn btn-sm" }, label);
+    btn.addEventListener("click", async () => {
+      btn.textContent = (await copyText(url)) ? "Copied" : "Copy failed";
+      setTimeout(() => (btn.textContent = label), 2000);
+    });
+    return btn;
+  }
+
+  // ---- create ----
+  const repoInput = h("input", { id: "srv-repo", type: "text", placeholder: "owner/repo", autocomplete: "off", spellcheck: "false" });
+  const refInput = h("input", { id: "srv-ref", type: "text", placeholder: "Default branch", autocomplete: "off", spellcheck: "false" });
+  const labelInput = h("input", { id: "srv-label", type: "text", maxlength: "120", placeholder: "e.g. For the hiring team" });
+  const daysSelect = h("select", { id: "srv-days" },
+    ...[7, 30, 90, 366].map((d) => h("option", { value: String(d), selected: d === 30 }, `${d} days`)),
+    h("option", { value: "" }, "Never (revoke by hand)"));
+  const createBtn = h("button", { type: "button", class: "btn btn-primary" }, "Create link");
+  const createOut = h("div", { "aria-live": "polite" });
+
+  createBtn.addEventListener("click", async () => {
+    const parsed = parseRepoInput(repoInput.value);
+    if (!parsed) {
+      createOut.replaceChildren(notice("error", "Enter the repository as owner/repo."));
+      return;
+    }
+    createBtn.disabled = true;
+    createOut.replaceChildren(spinner("Checking that the server can read this repository"));
+    try {
+      const link = await api<ServerLink>("POST", "/admin/links", {
+        owner: parsed.owner,
+        repo: parsed.repo,
+        ...(refInput.value.trim() ? { ref: refInput.value.trim() } : {}),
+        ...(labelInput.value.trim() ? { label: labelInput.value.trim() } : {}),
+        ...(daysSelect.value ? { expiresInDays: Number(daysSelect.value) } : {}),
+      });
+      const url = linkUrl(link.id);
+      const out = h("input", { type: "text", readonly: true, value: url, class: "link-out", "aria-label": "Share link" });
+      out.addEventListener("focus", () => out.select());
+      createOut.replaceChildren(
+        notice("ok", "Link created. It contains no token. Anyone with it can read this repository until it expires or you revoke it below."),
+        h("div", { class: "link-row" }, out, copyButton(url), h("a", { href: url, target: "_blank", rel: "noopener", class: "btn" }, "Open")),
+      );
+      await refresh();
+    } catch (e) {
+      createOut.replaceChildren(notice("error", e instanceof Error ? e.message : String(e)));
+    } finally {
+      createBtn.disabled = false;
+    }
+  });
+
+  // ---- list and revoke ----
+  const listHost = h("div");
+  async function refresh() {
+    listHost.replaceChildren(spinner("Loading links"));
+    try {
+      const { links } = await api<{ links: ServerLink[] }>("GET", "/admin/links");
+      if (!links.length) {
+        listHost.replaceChildren(h("p", { class: "muted" }, "No active links."));
+        return;
+      }
+      listHost.replaceChildren(h("table", { class: "listing server-links" }, h("tbody", null, ...links.map(row))));
+    } catch (e) {
+      listHost.replaceChildren(notice("error", e instanceof Error ? e.message : String(e)));
+    }
+  }
+  function row(link: ServerLink) {
+    const revoke = h("button", { type: "button", class: "btn btn-sm" }, "Revoke");
+    revoke.addEventListener("click", async () => {
+      if (revoke.dataset.confirm !== "1") {
+        revoke.dataset.confirm = "1";
+        revoke.textContent = "Click again to revoke";
+        setTimeout(() => { delete revoke.dataset.confirm; revoke.textContent = "Revoke"; }, 4000);
+        return;
+      }
+      revoke.disabled = true;
+      try {
+        await api("DELETE", `/admin/links/${link.id}`);
+        await refresh();
+      } catch (e) {
+        revoke.replaceWith(notice("error", e instanceof Error ? e.message : String(e)));
+      }
+    });
+    return h("tr", null,
+      h("td", null, h("strong", null, link.label ?? `${link.owner}/${link.repo}`),
+        h("div", { class: "muted small" }, `${link.owner}/${link.repo}${link.ref ? ` · ${link.ref}` : ""} · made ${relativeTime(link.createdAt)} · ${link.expiresAt ? `expires ${relativeTime(link.expiresAt)}` : "no expiry"}`)),
+      h("td", { class: "size" }, copyButton(linkUrl(link.id)), " ", revoke),
+    );
+  }
+
+  connectBtn.addEventListener("click", async () => {
+    try {
+      server = normalizeServerUrl(serverSelect.value);
+    } catch (e) {
+      connectOut.replaceChildren(notice("error", e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    adminKey = keyInput.value;
+    connectBtn.disabled = true;
+    connectOut.replaceChildren(spinner("Connecting"));
+    try {
+      await api("GET", "/admin/links");
+      connectOut.replaceChildren(notice("ok", `Connected to ${new URL(server).host}.`));
+      manage.hidden = false;
+      await refresh();
+    } catch (e) {
+      manage.hidden = true;
+      connectOut.replaceChildren(notice("error", e instanceof Error ? e.message : String(e)));
+    } finally {
+      connectBtn.disabled = false;
+    }
+  });
+
+  manage.append(
+    h("section", { class: "step" },
+      h("h2", null, h("span", { class: "num" }, "2"), "Create a link"),
+      h("div", { class: "grid2" }, field("Repository", repoInput), field("Open on branch (optional)", refInput)),
+      h("div", { class: "grid2" }, field("Title for viewers (optional)", labelInput), field("Expires after", daysSelect)),
+      h("div", { class: "actions" }, createBtn), createOut,
+    ),
+    h("section", { class: "step" },
+      h("h2", null, h("span", { class: "num" }, "3"), "Your links"),
+      h("p", { class: "muted small" }, "Revoking a link stops it immediately and leaves your other links working."),
+      listHost,
+    ),
+  );
+
+  main.append(
+    h("section", { class: "step" },
+      h("h2", null, h("span", { class: "num" }, "1"), "Connect to your server"),
+      h("div", { class: "grid2" }, field("Server", serverSelect), field("Admin key", keyInput, "Stays in this tab's memory and is sent only to your server.")),
+      h("div", { class: "actions" }, connectBtn), connectOut,
+    ),
+    manage,
+  );
+  keyInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connectBtn.click(); });
+  keyInput.focus();
+}

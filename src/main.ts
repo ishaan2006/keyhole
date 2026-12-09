@@ -4,6 +4,7 @@ import { clear } from "./dom";
 import { parseHash } from "./link";
 import { renderCreate } from "./ui/create";
 import { renderHome } from "./ui/home";
+import { renderServer } from "./ui/server";
 import { renderShare, resetViewer } from "./ui/viewer";
 
 const root = document.getElementById("app")!;
@@ -40,6 +41,7 @@ function route() {
   clear(root);
   last = r.kind;
   if (r.kind === "new") renderCreate(root);
+  else if (r.kind === "server") renderServer(root);
   else renderHome(root);
   window.scrollTo(0, 0);
 }

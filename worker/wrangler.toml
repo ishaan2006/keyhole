@@ -1,0 +1,17 @@
+# Keyhole server. Deploy steps: docs/SERVER.md
+name = "keyhole-server"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Create with: npx wrangler kv namespace create LINKS   (then paste the id here)
+[[kv_namespaces]]
+binding = "LINKS"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[vars]
+# Origins of your Keyhole site, comma-separated. Scheme and host only, no path.
+ALLOWED_ORIGINS = "https://YOUR-GITHUB-USERNAME.github.io"
+
+# Secrets (never put these in this file):
+#   npx wrangler secret put GITHUB_TOKEN   fine-grained, read-only Contents, only the repos you want to share
+#   npx wrangler secret put ADMIN_KEY      e.g. the output of: openssl rand -base64 32

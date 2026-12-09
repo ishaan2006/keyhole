@@ -54,6 +54,7 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 - **Optional passphrase.** AES-256-GCM, with the key derived using PBKDF2-SHA256 at 600,000 iterations.
 - **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching and ZIP download.
 - **Deep links** to a specific file or branch.
+- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, and you revoke each one separately.
 
 </td>
 <td width="50%" valign="top">
@@ -101,20 +102,21 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 | A malicious README | Markdown is **sanitized with DOMPurify**. SVGs render as images, so their scripts never run. |
 | A malicious tour visualization | It runs in **two nested opaque sandboxes** with no network, no storage and no access to the page that holds the token. |
 | A forwarded link | An **optional passphrase** (AES-256-GCM). Tokens expire on their own after 7 to 366 days. |
+| A viewer extracting the token | **Server links** keep the token on your own Cloudflare Worker. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) |
 | A crafted ZIP path | Paths containing `..`, absolute paths and empty segments are dropped before zipping. |
 | Data left behind | **No storage of any kind.** No cookies, no localStorage, no analytics. The token lives only in memory. |
 | A compromised build pipeline | GitHub Actions are **pinned to commit SHAs**. |
 
 > [!IMPORTANT]
-> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it. Branch selection controls where viewers land, not what they can reach. See the [full threat model](SECURITY.md).
+> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it (or, for a server link, until you revoke it). Branch selection controls where viewers land, not what they can reach. See the [full threat model](SECURITY.md).
 
 ## Under the hood
 
-- **Zero backend.** About 2,200 lines of strict TypeScript compile to static files. Anything that serves HTML can host it.
+- **Zero backend by default.** Strict TypeScript compiles to static files that any web server can host. The optional [Keyhole server](docs/SERVER.md) is a single dependency-free Cloudflare Worker.
 - **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`) and about 106 kB gzipped.
 - **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
 - **A versioned link format.** The `p.` and `e.` prefixes leave room for a future server mode without breaking existing links.
-- **Tested.** 55 unit tests cover the link format, the crypto round-trips, path handling and tour validation, and they run on every push in CI.
+- **Tested.** 67 unit tests cover the link formats, the crypto round-trips, path handling, tour validation and the server's access rules, and they run on every push in CI.
 - **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
 
 ## Quick start
@@ -123,7 +125,7 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 55 unit tests
+npm test           # 67 unit tests
 npm run build      # static site in dist/
 ```
 
@@ -163,7 +165,9 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 
 ## Roadmap
 
-- [ ] Optional **server mode** (Cloudflare Worker + GitHub App) for links limited to one branch, per-link revocation and view counts
+- [x] Optional **[Keyhole server](docs/SERVER.md)** (Cloudflare Worker): the token stays off the link, with per-link expiry and revocation
+- [ ] Server links limited to one branch, and view counts
+- [ ] Encrypted snapshot links: no server and no token, stored as a secret Gist
 - [ ] Commit history and diffs
 - [ ] Share a single file or folder instead of the whole repo
 - [ ] Lazy-load the syntax highlighter for a faster first load

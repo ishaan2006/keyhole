@@ -27,15 +27,19 @@ A link contains a fine-grained personal access token (PAT). Keyhole guides owner
 - **No persistence.** The token is held in memory while the tab is open. Nothing is written to localStorage, cookies or any server. Going back to the Keyhole home page drops the decoded token.
 - **Passphrase option.** Encrypts the token with AES-256-GCM using a key from PBKDF2-SHA256 (600,000 iterations, random 16-byte salt, random 12-byte IV). Tampering is detected by GCM.
 
+## Server links (optional)
+
+With a [Keyhole server](docs/SERVER.md), the token stays on a Cloudflare Worker that the owner deploys, and a link carries only the server URL and a random 128-bit ID. The Worker forwards only five read-only GitHub endpoints for the repository named in the stored link record. It never returns the token, refuses browser requests from origins not in `ALLOWED_ORIGINS`, and treats unknown, revoked and expired IDs the same way. Admin requests need a key of at least 24 characters, compared in constant time. The site's CSP adds only the server URLs configured at build time. A server link still exposes the whole repository it names until it's revoked, and the Worker and its Cloudflare account become part of what you trust.
+
 ## What Keyhole cannot protect against
 
 | Risk | Notes |
 |---|---|
-| Link forwarded or leaked | By design anyone with it gets access. Use a passphrase, short expiry, and revoke when done. |
+| Link forwarded or leaked | By design anyone with it gets access. Use a passphrase, short expiry, and revoke when done. Server links can be revoked one at a time. |
 | Browser history and sync | The full URL, fragment included, is saved in the viewer's history and synced bookmarks. |
 | Weak passphrase | An attacker with the link can try passphrases offline. Use 4+ random words. |
 | Compromised Keyhole host | Whoever controls the site's JavaScript could exfiltrate tokens. Self-host from a fork you control, or pin a reviewed commit. |
-| Branch scoping | Not possible with PATs. Needs the planned server mode (GitHub App + server-side checks). |
+| Branch scoping | Not possible with PATs, and server links don't enforce it yet either. |
 | Org policies | Orgs may block or require approval for fine-grained PATs. That is the org's control, and Keyhole respects it. |
 | Shared rate limit | All viewers of one link share that token's 5,000 requests/hour. ZIP download uses one request per file. |
 

@@ -6,12 +6,26 @@ import { defineConfig, type Plugin } from "vite";
  * server needs inline scripts for hot reload). The important line is
  * connect-src: the page can only ever send the token to api.github.com.
  */
+/**
+ * Keyhole servers this copy may talk to (docs/SERVER.md), comma-separated.
+ * Each origin is added to connect-src, so the page still can't send data anywhere else.
+ */
+const SERVERS = (process.env.KEYHOLE_SERVERS ?? "")
+  .split(",")
+  .map((s) => s.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+for (const s of SERVERS) {
+  const u = new URL(s);
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  if (u.protocol !== "https:" && !(local && u.protocol === "http:")) throw new Error(`KEYHOLE_SERVERS: ${s} must use https`);
+}
+
 const CSP = [
   "default-src 'none'",
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self' blob: data: https:",
-  "connect-src https://api.github.com",
+  ["connect-src https://api.github.com", ...new Set(SERVERS.map((s) => new URL(s).origin))].join(" "),
   "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
@@ -32,7 +46,10 @@ function csp(): Plugin {
 export default defineConfig({
   base: process.env.KEYHOLE_BASE ?? "/",
   // "owner/repo" of the copy being built, so forks link to themselves.
-  define: {__KEYHOLE_REPO__: JSON.stringify(process.env.KEYHOLE_REPO ?? "ishaan2006/keyhole")},
+  define: {
+    __KEYHOLE_REPO__: JSON.stringify(process.env.KEYHOLE_REPO ?? "ishaan2006/keyhole"),
+    __KEYHOLE_SERVERS__: JSON.stringify(SERVERS),
+  },
   plugins: [csp()],
   build: {
     target: "es2022",

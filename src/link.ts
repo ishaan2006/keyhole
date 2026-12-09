@@ -11,6 +11,8 @@
  *   p.<base64url(JSON)>                       plain share (link is the secret)
  *   e.<base64url(ver | salt | iv | ciphertext)> passphrase-encrypted share
  *
+ *   k.<base64url(JSON {v, w, i})>             Keyhole server link: server URL + link ID, no token
+ *
  * The leading letter versions the format so a future server-backed mode
  * (opaque link IDs, see docs/ARCHITECTURE.md) can add a new prefix without
  * breaking existing links.
@@ -140,6 +142,52 @@ export async function encodeShare(share: Share, passphrase?: string): Promise<st
   return "e." + b64urlEncode(out);
 }
 
+// ---------- Keyhole server links ----------
+
+export interface ServerShare {
+  /** Origin (and optional path) of the owner's Keyhole server, without a trailing slash. */
+  server: string;
+  /** Random link ID issued by that server. */
+  id: string;
+}
+
+const LINK_ID = /^[A-Za-z0-9_-]{22}$/;
+
+/** Accept https URLs, plus plain http only for a server on this machine (local development). */
+export function normalizeServerUrl(raw: string): string {
+  let u: URL;
+  try {
+    u = new URL(raw.trim());
+  } catch {
+    throw new LinkError("Enter the full server URL, starting with https://.");
+  }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw new LinkError("The server URL must start with https://.");
+  if (u.username || u.password || u.search || u.hash) throw new LinkError("The server URL can't contain a login, query or #.");
+  return (u.origin + u.pathname).replace(/\/+$/, "");
+}
+
+export function isServerLink(payload: string): boolean {
+  return payload.startsWith("k.");
+}
+
+export function encodeServerShare(s: ServerShare): string {
+  return "k." + b64urlEncode(enc.encode(JSON.stringify({ v: 1, w: normalizeServerUrl(s.server), i: s.id })));
+}
+
+export function decodeServerShare(payload: string): ServerShare {
+  let raw: { v?: unknown; w?: unknown; i?: unknown };
+  try {
+    raw = JSON.parse(dec.decode(b64urlDecode(payload.slice(2))));
+  } catch {
+    throw new LinkError("Link is malformed. It may have been cut off when copied.");
+  }
+  if (raw?.v !== 1 || typeof raw.w !== "string" || typeof raw.i !== "string" || !LINK_ID.test(raw.i)) {
+    throw new LinkError("Link is malformed or from an unsupported version.");
+  }
+  return { server: normalizeServerUrl(raw.w), id: raw.i };
+}
+
 export function isEncrypted(payload: string): boolean {
   return payload.startsWith("e.");
 }
@@ -182,6 +230,7 @@ export class WrongPassphraseError extends LinkError {}
 export type Route =
   | { kind: "home" }
   | { kind: "new" }
+  | { kind: "server" }
   | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number };
 
 /** Parse `location.hash` into a route. */
@@ -189,9 +238,10 @@ export function parseHash(hash: string): Route {
   const h = hash.replace(/^#/, "");
   if (h === "" || h === "/") return { kind: "home" };
   if (h === "/new") return { kind: "new" };
-  const selected = /^\/s\/([pe]\.[A-Za-z0-9_-]+)\?tour=([1-9]\d*)$/.exec(h);
+  if (h === "/server") return { kind: "server" };
+  const selected = /^\/s\/([pek]\.[A-Za-z0-9_-]+)\?tour=([1-9]\d*)$/.exec(h);
   if (selected) return {kind: "share", payload: selected[1], path: "", tourNumber: Number(selected[2])};
-  const m = /^\/s\/([pe]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
+  const m = /^\/s\/([pek]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
   if (m) {
     const segments = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
     const ref = segments[0]?.startsWith("@") ? segments.shift()!.slice(1) : undefined;

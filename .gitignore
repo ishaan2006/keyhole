@@ -3,3 +3,7 @@ dist/
 *.log
 .DS_Store
 .env*
+
+# Local Worker secrets
+worker/.dev.vars
+worker/.wrangler/
