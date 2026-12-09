@@ -191,3 +191,7 @@ Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Security repo
 ## License
 
 [MIT](LICENSE) © Ishaan Dixit
+
+## Author
+
+Built by **Ishaan Dixit** · [LinkedIn](https://www.linkedin.com/in/ishaan-dixit-828878275) · [GitHub](https://github.com/ishaan2006)
