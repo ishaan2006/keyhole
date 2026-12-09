@@ -21,7 +21,7 @@
 
 <br>
 
-<img src="docs/images/home.png" alt="Keyhole home page: 'Anyone with the link can view your private repo', with a Create a share link button and a list of guided tours" width="880">
+<img src="docs/images/home.png" alt="Keyhole home page: 'Anyone with the link can view your private repo', a Create a share link button, and four guided tours of Keyhole's own source" width="880">
 
 </div>
 
@@ -38,7 +38,7 @@
 - **No backend by default.** A static page talks directly to `api.github.com`. No database, no accounts, no server holding tokens.
 - **Real security model, not hand-waving.** Fine-grained tokens only (classic tokens refused), strict CSP (`connect-src` only GitHub + your optional server), DOMPurify-sanitized Markdown, external images blocked until click, and tour HTML runs in nested opaque sandboxes with no network/access to the token.
 - **Three trust models.** Default token link (`#fragment`) · server link (token stays on *your* Cloudflare Worker; optional GitHub App issues 1-hour, repo-scoped creds; per-link revoke/rate limits/scopes) · encrypted snapshot (AES-256-GCM, stored as a secret gist, no token/server).
-- **Small and tested.** 4 runtime deps (`marked`, `DOMPurify`, `highlight.js`, `fflate`), strict TypeScript. 116 unit tests + 14 Playwright e2e tests (desktop & mobile) run on every push in CI.
+- **Small and tested.** 4 runtime deps (`marked`, `DOMPurify`, `highlight.js`, `fflate`), strict TypeScript. 117 unit tests + 25 Playwright browser tests (desktop & phone sizes) run on every push in CI.
 
 ## The problem
 
@@ -82,20 +82,30 @@ GitHub has no “anyone with the link can view” for private repos. The usual o
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/tour.png" alt="A guided tour stop showing an annotated excerpt of src/link.ts with syntax highlighting"></td>
-<td width="50%"><img src="docs/images/sandbox.png" alt="An interactive visualization running inside the tour sandbox, showing that only the viewer holds the share token"></td>
+<td width="50%"><img src="docs/images/tour.png" alt="A guided tour stop: a note above an annotated, syntax-highlighted excerpt of src/link.ts pinned to a commit"></td>
+<td width="50%"><img src="docs/images/viz-link-lab.png" alt="The link lab visualization: a passphrase link built live, its byte layout, and what the host, GitHub and the link's holder each learn"></td>
 </tr>
 <tr>
 <td align="center"><sub><b>A guided tour.</b> Real code at a pinned commit.</sub></td>
-<td align="center"><sub><b>An interactive stop.</b> Sandboxed, no network, no token.</sub></td>
+<td align="center"><sub><b>Link lab.</b> Builds and decrypts real links in the browser.</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/viz-server.png" alt="The server simulator: a branch- and folder-limited link where a request for src/train.py is stopped at the scope check with a 404"></td>
+<td width="50%"><img src="docs/images/viz-readme.png" alt="The hostile README demo: a malicious README run through Keyhole's real sanitizer, listing the scripts, handlers and frames it removed"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Server simulator.</b> Each request stops at the first check it fails.</sub></td>
+<td align="center"><sub><b>Hostile README.</b> The real sanitizer, editable.</sub></td>
 </tr>
 </table>
+
+Every visualization runs in two nested sandboxes with no network access and no way to reach the share token.
 
 ## How it works
 
 By default there is no Keyhole server. The link carries the credential in the URL fragment, which browsers never send anywhere.
 
-<p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"></p>
+<p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"><br><sub>The default token link. Server and snapshot links are compared in the table below.</sub></p>
 
 ### Three kinds of share link
 
@@ -108,16 +118,7 @@ By default there is no Keyhole server. The link carries the credential in the UR
 
 Public repositories can also be browsed directly, with no token: `#/repo/<owner>/<repo>`.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/images/viewer.png" alt="Keyhole repository root with a file tree and rendered README"></td>
-<td width="50%"><img src="docs/images/code.png" alt="Keyhole showing a syntax-highlighted TypeScript file with line numbers"></td>
-</tr>
-<tr>
-<td align="center"><sub>Repository overview</sub></td>
-<td align="center"><sub>Readable source files</sub></td>
-</tr>
-</table>
+<p align="center"><img src="docs/images/viewer.png" alt="Keyhole's repository viewer: a file tree beside src/link.ts with syntax highlighting and lines 4 to 6 highlighted from a line link" width="880"><br><sub>The viewer: file tree, syntax highlighting, and a line link (<code>?L=4-6</code>) highlighting the lines it points at.</sub></p>
 
 Server links can use a **GitHub App**, so the server only ever holds 1-hour, repo-scoped tokens.
 
@@ -151,7 +152,7 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 ```bash
-npm test           # 116 unit tests
+npm test           # 117 unit tests
 npm run test:e2e   # browser tests (Google Chrome)
 npm run build      # static site in dist/
 ```
