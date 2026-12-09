@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "title": "Three kinds of link",
+  "description": "How one viewer opens a token link, a passphrase link, a server link and an encrypted snapshot, and what each one puts in the reader's hands.",
+  "commit": "a518232c465b557bd34d16b10ec5793da4921970",
+  "stops": [
+    {
+      "title": "Refuse the wrong token",
+      "file": "src/ui/create.ts",
+      "start": 72,
+      "end": 86,
+      "note": "Everything starts with the owner's token. Classic tokens usually reach every repo their owner can see, so Keyhole refuses them outright and only accepts fine-grained tokens. Right after this, it asks GitHub which other private repos the token can read and warns if there are any."
+    },
+    {
+      "title": "Pack the link",
+      "file": "src/link.ts",
+      "start": 130,
+      "end": 144,
+      "note": "A plain link (p.) is the share details, base64url-encoded into the URL fragment, which browsers never send to a server. Add a passphrase and the same JSON is sealed with AES-256-GCM under a key derived with PBKDF2 at 600,000 iterations, using a fresh salt and IV each time (e.)."
+    },
+    {
+      "title": "A wrong passphrase fails loudly",
+      "file": "src/link.ts",
+      "start": 206,
+      "end": 223,
+      "note": "GCM authenticates as well as encrypts, so a wrong passphrase, or a link someone tampered with, can't decrypt into garbage that looks valid. It fails, and the reader is asked again."
+    },
+    {
+      "title": "One router, four prefixes",
+      "file": "src/ui/viewer.ts",
+      "start": 69,
+      "end": 78,
+      "note": "Every link starts with a prefix, and this is the one place that reads it: k. goes to the owner's server, z. to a snapshot, e. asks for the passphrase, and p. opens directly. Because the format is versioned this way, new kinds of link never broke old ones."
+    },
+    {
+      "title": "A link with nothing to steal",
+      "file": "src/ui/viewer.ts",
+      "start": 113,
+      "end": 127,
+      "note": "A server link holds only the server's address and a random 128-bit ID. The viewer asks that server about the link, and an unknown, revoked or expired ID all get the same answer, so a reader can't tell which happened."
+    },
+    {
+      "title": "Seal a snapshot",
+      "file": "src/snapshot.ts",
+      "start": 71,
+      "end": 87,
+      "note": "A snapshot freezes one revision. The owner's browser zips the files, encrypts the ZIP with a brand-new random key, and splits the ciphertext into chunks small enough for GitHub's Gist API. Only the ciphertext leaves the browser; the key goes into the link's fragment."
+    },
+    {
+      "title": "Open it without an account",
+      "file": "src/snapshot.ts",
+      "start": 140,
+      "end": 169,
+      "note": "The reader needs no token: a secret gist can be read by anyone with its ID, and this request uses only headers that don't trigger a CORS preflight. Deleting the gist revokes the link, and the reader sees exactly that."
+    },
+    {
+      "title": "Same viewer, frozen data",
+      "file": "src/snapshot.ts",
+      "start": 214,
+      "end": 230,
+      "note": "SnapshotReader implements the same RepoReader interface as the live GitHub client, so the file tree, README, code view, search and ZIP download all work unchanged. It simply has no history, and refuses any revision except the one it froze."
+    }
+  ]
+}

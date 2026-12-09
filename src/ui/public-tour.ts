@@ -68,7 +68,7 @@ export async function renderPublicTour(root: HTMLElement, hash: string) {
       if (!entry) throw new Error("The tour file is missing at this revision.");
       tour = await openTourFile(client, entry);
     } else {
-      const href = hash === "#/demo" ? "#/demo/how-keyhole-works.json" : hash;
+      const href = hash === "#/demo" ? "#/demo/1-three-kinds-of-link.json" : hash;
       const choice = demoTours.find(item => item.href === href);
       if (!choice) throw new Error("This demo tour could not be found.");
       tour = choice.tour;

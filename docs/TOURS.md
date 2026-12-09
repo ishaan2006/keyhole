@@ -2,7 +2,7 @@
 
 A tour walks a reader through one code path at an exact Git commit. The browser editor and agent workflow use the same JSON. Each stop displays its note and the selected source lines. Readers can move in either direction, jump to any stop or open the full file.
 
-[Try Keyhole’s source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Example manifest](../.keyhole/tours/how-keyhole-works.json) · [JSON Schema](../public/tour.schema.json)
+[Try Keyhole’s source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Example manifest](../.keyhole/tours/1-three-kinds-of-link.json) · [JSON Schema](../public/tour.schema.json)
 
 ## Create one in the browser
 
@@ -45,7 +45,7 @@ With Node 22.13+ and a checkout of Keyhole, validate any repository locally, wit
 node --experimental-strip-types /path/to/keyhole/scripts/check-tour.mjs .keyhole/tours/onboarding.json .
 ```
 
-In Keyhole itself, use `npm run tour:check -- .keyhole/tours/how-keyhole-works.json`. A successful check exits zero. Failures name the invalid field or stop. The checker reads Git objects at the pinned commit, including when the working tree has since changed.
+In Keyhole itself, use `npm run tour:check -- .keyhole/tours/1-three-kinds-of-link.json`. A successful check exits zero. Failures name the invalid field or stop. The checker reads Git objects at the pinned commit, including when the working tree has since changed.
 
 ## Share a tour file
 

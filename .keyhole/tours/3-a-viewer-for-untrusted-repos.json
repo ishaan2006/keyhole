@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "title": "A viewer for untrusted repos",
+  "description": "A shared repo can contain anything. See how the page that holds the token keeps a hostile README, a tracking pixel or a tour visualization from reaching it.",
+  "commit": "a518232c465b557bd34d16b10ec5793da4921970",
+  "stops": [
+    {
+      "title": "A page that can only talk to GitHub",
+      "file": "vite.config.ts",
+      "start": 24,
+      "end": 34,
+      "note": "The production build ships a strict Content Security Policy. Scripts come only from the site itself, never inline, and network requests may go only to GitHub's API, GitHub's gist host and the owner's own Keyhole server. Even injected HTML couldn't send the token anywhere else.",
+      "visualization": {
+        "file": "docs/visualizations/sandbox-flow.html",
+        "alt": "Step through where the share token lives, then try to reach the network, the viewer page or storage from inside a sandboxed visualization",
+        "caption": "Tour visualizations run in two nested sandboxes. Run it, then press the three break-out buttons: each attempt really runs, and is blocked."
+      }
+    },
+    {
+      "title": "Added at build time",
+      "file": "vite.config.ts",
+      "start": 36,
+      "end": 43,
+      "note": "The policy goes into the HTML as the build runs, so every copy, forks included, gets it without configuring its host. Server URLs come from a build setting and must use https."
+    },
+    {
+      "title": "Park everything that fetches",
+      "file": "src/ui/markdown.ts",
+      "start": 26,
+      "end": 49,
+      "note": "README HTML is sanitized with DOMPurify. A hook then moves every attribute that would make the browser fetch something (src, srcset, poster, SVG hrefs) into a data- attribute before the HTML reaches the page, so nothing loads until Keyhole decides."
+    },
+    {
+      "title": "Ask before calling other websites",
+      "file": "src/ui/markdown.ts",
+      "start": 99,
+      "end": 115,
+      "note": "Repository images load through the API. Images from other websites wait for a click, because loading them would tell those sites the viewer's IP address. GitHub hides that with an image proxy; a static site can't, so Keyhole asks."
+    },
+    {
+      "title": "Then restore them",
+      "file": "src/ui/markdown.ts",
+      "start": 51,
+      "end": 60,
+      "note": "After the click, parked attributes go back, but only those pointing at other websites. The choice lasts until the tab closes and is never stored."
+    }
+  ]
+}

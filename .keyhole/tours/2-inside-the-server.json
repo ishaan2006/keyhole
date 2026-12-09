@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "title": "Inside the Keyhole server",
+  "description": "Follow a viewer's request through the optional Cloudflare Worker: branch and folder limits, hidden commits, per-link rate limits and one-hour GitHub App tokens.",
+  "commit": "a518232c465b557bd34d16b10ec5793da4921970",
+  "stops": [
+    {
+      "title": "One door for viewers",
+      "file": "worker/src/index.ts",
+      "start": 580,
+      "end": 598,
+      "note": "Viewers reach the Worker at /l/<id>/…. The ID is looked up in KV; a missing, revoked or expired link gets the same 401. Opening a link counts a view, and every other request is parsed and rate-limited before anything reaches GitHub."
+    },
+    {
+      "title": "Only six questions allowed",
+      "file": "worker/src/index.ts",
+      "start": 175,
+      "end": 217,
+      "note": "The Worker never forwards a raw URL. Each request is parsed into one of six typed shapes (repo, branches, tree, commit, commit list, blob), and only for the one repository the link names. Anything else is a 404, so a link can't be turned into a general GitHub proxy."
+    },
+    {
+      "title": "Locked to a branch",
+      "file": "worker/src/index.ts",
+      "start": 290,
+      "end": 303,
+      "note": "A branch-locked link may read that branch or any commit in its history. To check a commit, the Worker asks GitHub's compare API whether the branch contains it, and caches the answer for an hour."
+    },
+    {
+      "title": "Limited to a folder",
+      "file": "worker/src/index.ts",
+      "start": 416,
+      "end": 423,
+      "note": "For a folder or file link, a blob is served only if its SHA appears inside the shared path in the tree of an allowed revision. Guessing the SHA of a hidden file gets the same 404 as a file that doesn't exist."
+    },
+    {
+      "title": "History without the hidden parts",
+      "file": "worker/src/index.ts",
+      "start": 357,
+      "end": 370,
+      "note": "Commit diffs are filtered down to the shared path. A commit that touches nothing there keeps its date but loses its message and author, since those could describe the hidden parts of the repo."
+    },
+    {
+      "title": "One busy link can't drain the rest",
+      "file": "worker/src/index.ts",
+      "start": 504,
+      "end": 517,
+      "note": "All links share the server's GitHub quota, so each link gets its own allowance: 120 requests a minute through Cloudflare's rate-limiting binding, and 1,500 an hour counted in the Worker. Past that, it answers 429 with a Retry-After header."
+    },
+    {
+      "title": "The viewer waits its turn",
+      "file": "src/github.ts",
+      "start": 133,
+      "end": 142,
+      "note": "On the other side, the viewer reads Retry-After and waits, up to a minute and at most three times. A big ZIP download from a busy link slows down instead of failing."
+    },
+    {
+      "title": "Tokens that last an hour",
+      "file": "worker/src/github-app.ts",
+      "start": 92,
+      "end": 113,
+      "note": "With a GitHub App, the Worker signs a 10-minute JWT, finds the App's installation for the link's repository, and asks for a token narrowed to that one repository and to read-only contents, whatever else the App could do. GitHub makes it expire within an hour."
+    },
+    {
+      "title": "Reuse, then refresh",
+      "file": "worker/src/github-app.ts",
+      "start": 115,
+      "end": 130,
+      "note": "Tokens are cached per repository and replaced five minutes before they expire. Concurrent requests share one pending mint, and a failed mint is dropped, so the next request tries again."
+    },
+    {
+      "title": "The admin door",
+      "file": "worker/src/index.ts",
+      "start": 125,
+      "end": 133,
+      "note": "Creating and revoking links needs the admin key. Both sides are hashed and compared without stopping early, so response timing reveals nothing about how much of a guess was right."
+    }
+  ]
+}

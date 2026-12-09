@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import manifest from "../.keyhole/tours/how-keyhole-works.json";
+import manifest from "../.keyhole/tours/1-three-kinds-of-link.json";
 import { excerpt, parseTour, readTour, isTourPath, TOUR_BYTES } from "../src/tour";
 import { decodeShare, encodeShare, parseHash, shareHash } from "../src/link";
 
