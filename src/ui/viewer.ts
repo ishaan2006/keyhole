@@ -483,7 +483,8 @@ const ZIP_CONFIRM_FILES = 300;
 const ZIP_MAX_FILES = 3000;
 
 async function downloadZip(s: Session, btn: HTMLButtonElement) {
-  const files = s.tree.filter((e) => e.type === "blob");
+  // Skip any path that could escape the folder when the archive is extracted.
+  const files = s.tree.filter((e) => e.type === "blob" && !e.path.startsWith("/") && !e.path.split("/").some((p) => p === ".." || p === ""));
   if (files.length > ZIP_MAX_FILES) {
     btn.textContent = `Too many files (${files.length})`;
     btn.disabled = true;
