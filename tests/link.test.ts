@@ -99,6 +99,10 @@ describe("routing", () => {
     const h = shareHash("p.abc", "docs/a b/#weird.md");
     expect(parseHash(h)).toEqual({ kind: "share", payload: "p.abc", path: "docs/a b/#weird.md" });
   });
+  it("keeps branch and file path in a deep link", () => {
+    const hash = shareHash("p.abc", "src/my file.ts", "release/2.0");
+    expect(parseHash(hash)).toEqual({ kind: "share", payload: "p.abc", path: "src/my file.ts", ref: "release/2.0" });
+  });
   it("falls back to home for unknown routes", () => {
     expect(parseHash("#/s/notapayload")).toEqual({ kind: "home" });
   });

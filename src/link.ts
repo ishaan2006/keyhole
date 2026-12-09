@@ -167,7 +167,7 @@ export class WrongPassphraseError extends LinkError {}
 export type Route =
   | { kind: "home" }
   | { kind: "new" }
-  | { kind: "share"; payload: string; path: string };
+  | { kind: "share"; payload: string; path: string; ref?: string };
 
 /** Parse `location.hash` into a route. */
 export function parseHash(hash: string): Route {
@@ -176,15 +176,17 @@ export function parseHash(hash: string): Route {
   if (h === "/new") return { kind: "new" };
   const m = /^\/s\/([pe]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
   if (m) {
-    const path = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent).join("/");
-    return { kind: "share", payload: m[1], path };
+    const segments = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
+    const ref = segments[0]?.startsWith("@") ? segments.shift()!.slice(1) : undefined;
+    return { kind: "share", payload: m[1], path: segments.join("/"), ref };
   }
   return { kind: "home" };
 }
 
-export function shareHash(payload: string, path = ""): string {
+export function shareHash(payload: string, path = "", ref?: string): string {
   const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  return `#/s/${payload}${p ? "/" + p : ""}`;
+  const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
+  return `#/s/${payload}${branch}${p ? "/" + p : ""}`;
 }
 
 /** Only fine-grained PATs are accepted: they can be scoped to one repo and read-only. */

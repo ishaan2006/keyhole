@@ -46,8 +46,9 @@ function blobUrl(bytes: Uint8Array, type: string): string {
 }
 
 /** Entry point for `#/s/<payload>/<path>`. */
-export async function renderShare(root: HTMLElement, payload: string, path: string): Promise<void> {
+export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string): Promise<void> {
   if (session?.payload === payload) {
+    if (routeRef && routeRef !== session.ref) session = await loadRef(session, routeRef);
     renderShell(root, session, path);
     return;
   }
@@ -67,7 +68,7 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
   try {
     const client = new GitHubClient(share.token, share.owner, share.repo);
     const repo = await client.getRepo();
-    const ref = share.ref || repo.defaultBranch;
+    const ref = routeRef || share.ref || repo.defaultBranch;
     session = await loadRef({ payload, share, client, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
     renderShell(root, session, path);
   } catch (e) {
@@ -175,7 +176,7 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
     { class: "topbar viewer-top" },
     brand(),
     h("div", { class: "repo-title" },
-      h("a", { href: shareHash(s.payload), class: "repo-name" }, title),
+      h("a", { href: shareHash(s.payload, "", s.ref), class: "repo-name" }, title),
       s.share.label ? h("span", { class: "muted small" }, s.repo.fullName) : null,
     ),
     refControl,
@@ -193,8 +194,7 @@ function branchSelect(root: HTMLElement, s: Session, path: string) {
       session = await loadRef(s, sel.value);
       session.branches = s.branches;
       const keep = session.byPath.has(path) ? path : "";
-      if (keep !== path) location.hash = shareHash(s.payload, keep);
-      else renderShell(root, session, keep);
+      location.hash = shareHash(s.payload, keep, sel.value);
     } catch (e) {
       alertInline(root, e);
       sel.disabled = false;
@@ -269,7 +269,7 @@ function buildLevel(s: Session, dir: string, current: string, redraw: () => void
 }
 
 function fileLink(s: Session, path: string, label: string, current: string, isDir = false) {
-  return h("a", { href: shareHash(s.payload, path), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path }, label);
+  return h("a", { href: shareHash(s.payload, path, s.ref), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path }, label);
 }
 
 // ---------------------------------------------------------------------------
@@ -291,12 +291,12 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
 }
 
 function breadcrumbs(s: Session, path: string) {
-  const nav = h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("a", { href: shareHash(s.payload) }, s.repo.fullName.split("/")[1]));
+  const nav = h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("a", { href: shareHash(s.payload, "", s.ref) }, s.repo.fullName.split("/")[1]));
   const parts = path.split("/").filter(Boolean);
   parts.forEach((p, i) => {
     nav.append(h("span", { class: "sep" }, "/"));
     const sub = parts.slice(0, i + 1).join("/");
-    nav.append(i === parts.length - 1 ? h("strong", null, p) : h("a", { href: shareHash(s.payload, sub) }, p));
+    nav.append(i === parts.length - 1 ? h("strong", null, p) : h("a", { href: shareHash(s.payload, sub, s.ref) }, p));
   });
   return nav;
 }
@@ -318,13 +318,13 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   const rows: HTMLElement[] = [];
   if (dir) {
     const up = dir.split("/").slice(0, -1).join("/");
-    rows.push(h("tr", null, h("td", { colspan: "2" }, h("a", { href: shareHash(s.payload, up), class: "is-dir" }, ".."))));
+    rows.push(h("tr", null, h("td", { colspan: "2" }, h("a", { href: shareHash(s.payload, up, s.ref), class: "is-dir" }, ".."))));
   }
-  for (const d of dirs) rows.push(h("tr", null, h("td", null, h("a", { href: shareHash(s.payload, prefix + d), class: "is-dir" }, d)), h("td", null)));
+  for (const d of dirs) rows.push(h("tr", null, h("td", null, h("a", { href: shareHash(s.payload, prefix + d, s.ref), class: "is-dir" }, d)), h("td", null)));
   for (const f of files) {
     rows.push(
       h("tr", null,
-        h("td", null, h("a", { href: shareHash(s.payload, f.path), class: "is-file" }, f.path.slice(prefix.length))),
+        h("td", null, h("a", { href: shareHash(s.payload, f.path, s.ref), class: "is-file" }, f.path.slice(prefix.length))),
         h("td", { class: "size" }, f.size !== undefined ? formatBytes(f.size) : ""),
       ),
     );
@@ -417,7 +417,7 @@ function markdown(s: Session, fromPath: string, text: string) {
     const href = a.getAttribute("href")!;
     const target = resolveRepoLink(fromPath, href);
     if (target !== undefined) {
-      a.setAttribute("href", shareHash(s.payload, target));
+      a.setAttribute("href", shareHash(s.payload, target, s.ref));
     } else if (!href.startsWith("#")) {
       a.target = "_blank";
       a.rel = "noopener noreferrer";

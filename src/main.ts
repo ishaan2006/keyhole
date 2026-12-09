@@ -23,7 +23,7 @@ function route() {
   if (r.kind === "share") {
     if (last !== "share") clear(root);
     last = "share";
-    void renderShare(root, r.payload, r.path);
+    void renderShare(root, r.payload, r.path, r.ref);
     window.scrollTo(0, 0);
     return;
   }

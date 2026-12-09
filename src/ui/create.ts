@@ -153,6 +153,7 @@ export function renderCreate(root: HTMLElement): void {
       ...branches.map((b) => h("option", { value: b, selected: b === defaultBranch }, b === defaultBranch ? `${b} (default)` : b)),
     );
     const labelInput = h("input", { id: "label", type: "text", maxlength: "80", placeholder: "e.g. Code for NeurIPS reviewers" });
+    const pathInput = h("input", { id: "share-path", type: "text", placeholder: "Optional file or folder path, e.g. src" });
     const passInput = h("input", { id: "pass", type: "password", autocomplete: "new-password", placeholder: "Leave blank for no passphrase" });
     const makeBtn = h("button", { type: "button", class: "btn btn-primary" }, "Create link");
 
@@ -163,8 +164,9 @@ export function renderCreate(root: HTMLElement): void {
       try {
         const share: Share = { ...verified.share, ref: refSelect.value, label: labelInput.value.trim() || undefined };
         const payload = await encodeShare(share, passInput.value || undefined);
-        const url = `${location.origin}${location.pathname}${shareHash(payload)}`;
-        renderResult(url, Boolean(passInput.value));
+        const path = pathInput.value.trim().replace(/^\/+|\/+$/g, "");
+        const url = `${location.origin}${location.pathname}${shareHash(payload, path)}`;
+        renderResult(url, Boolean(passInput.value), share, path);
       } finally {
         makeBtn.disabled = false;
         makeBtn.textContent = "Create link";
@@ -177,13 +179,14 @@ export function renderCreate(root: HTMLElement): void {
         field("Open on branch", refSelect, "Viewers land here and can switch branches. This is not a security boundary."),
         field("Title for viewers (optional)", labelInput),
       ),
+      field("Start at file or folder (optional)", pathInput, "This controls where the viewer opens. The token still grants access to the entire repository."),
       field("Passphrase (optional)", passInput, "Encrypts the token inside the link. Send the passphrase separately, e.g. by text. There is no way to recover it."),
       h("div", { class: "actions" }, makeBtn),
     );
     step3.hidden = false;
   }
 
-  function renderResult(url: string, encrypted: boolean) {
+  function renderResult(url: string, encrypted: boolean, share: Share, path: string) {
     clear(result);
     const out = h("input", { type: "text", readonly: true, value: url, class: "link-out", "aria-label": "Share link" });
     out.addEventListener("focus", () => out.select());
@@ -195,6 +198,8 @@ export function renderCreate(root: HTMLElement): void {
     });
     result.append(
       h("h2", null, "Your link"),
+      h("p", { class: "muted" }, `Repository: ${share.owner}/${share.repo} · Opens on ${share.ref}${path ? ` · Starts at ${path}` : ""} · ${share.expiresAt ? `Expires ${new Date(share.expiresAt * 1000).toLocaleDateString()}` : "Expiry not reported by GitHub; check the token settings."}`),
+      notice("warn", "This link grants access to the whole repository, including other branches and commit history. The starting file or folder is only a navigation preference."),
       h("div", { class: "link-row" }, out, copyBtn, h("a", { href: url, target: "_blank", rel: "noopener", class: "btn" }, "Open")),
       ...(encrypted ? [notice("info", "Viewers will be asked for the passphrase. Share it through a different channel than the link.")] : []),
       h("p", { class: "muted" },
