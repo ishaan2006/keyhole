@@ -88,14 +88,19 @@ function field(name: string, control: HTMLElement) {
   return h("label", {class: "field"}, h("strong", null, name), control);
 }
 
+let editorId = 0;
+
 export function tourEditor(client: GitHubClient, defaultCommit: string, initial?: Tour, open = false) {
   let commit = initial?.commit ?? defaultCommit;
   const sources = tourSources(client);
   const title = input("Tour title", initial?.title);
+  const description = input("What will readers learn? (optional)", initial?.description);
+  description.maxLength = 400;
   const rows = h("div", {class: "tour-rows"});
   const status = h("div", {"aria-live": "polite"});
-  const fileList = h("datalist", {id: "tour-file-options"});
-  const visualList = h("datalist", {id: "tour-visual-options"});
+  const id = ++editorId;
+  const fileList = h("datalist", {id: `tour-files-${id}`});
+  const visualList = h("datalist", {id: `tour-visuals-${id}`});
   const revision = h("code");
   const details = h("details", {class: "tour-editor", open});
   function updateRevision() {
@@ -198,6 +203,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
       const tour = readTour(new Uint8Array(await file.arrayBuffer()));
       commit = tour.commit;
       title.value = tour.title;
+      description.value = tour.description ?? "";
       rows.replaceChildren();
       tour.stops.forEach(add);
       updateRevision();
@@ -205,7 +211,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
     importFile.value = "";
   };
   async function readValidated() {
-    const tour = parseTour({version: 1, title: title.value, commit, stops: Array.from(rows.children, row => values.get(row)!())});
+    const tour = parseTour({version: 1, title: title.value, description: description.value.trim() || undefined, commit, stops: Array.from(rows.children, row => values.get(row)!())});
     for (const stop of tour.stops) {
       await sources.lines(tour.commit, stop);
       if (stop.visualization) await sources.visual(tour.commit, stop.visualization.file);
@@ -229,7 +235,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   details.append(h("summary", null, initial ? "Edit this tour" : "Create a guided tour"),
     h("p", null, "Choose the lines a reader should see and explain what happens there. Source revision ", revision, "."),
     h("p", {class: "small"}, h("a", {href: "https://github.com/ishaan2006/keyhole/blob/main/docs/TOURS.md", target: "_blank", rel: "noreferrer"}, "Authoring tours with an agent")),
-    field("Import tour JSON", importFile), field("Tour title", title), fileList, visualList, rows,
+    field("Import tour JSON", importFile), field("Tour title", title), field("What will readers learn? (optional)", description), fileList, visualList, rows,
     h("div", {class: "actions"}, action("Add stop", () => add()), action("Preview tour", () => finish(false)), action("Download tour JSON", () => finish(true))), status);
   details.addEventListener("input", event => {
     if (!status.contains(event.target as Node)) status.replaceChildren();

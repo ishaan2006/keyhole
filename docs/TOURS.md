@@ -6,7 +6,7 @@ A tour walks a reader through one code path at an exact Git commit. The browser 
 
 ## Create one in the browser
 
-In **Create a share link**, check your repository token, choose the branch and select **Include a guided tour**. Choose a file, enter its first and last line numbers, and explain what the reader should notice. Add or reorder stops and preview the tour. **Create link** includes the tour in the usual share link, with optional passphrase protection. The tour opens on the pinned revision. The token still grants repository-wide read access.
+In **Create a share link**, check your repository token, choose the branch and select **Add guided tours to the opening page**. Choose a file, enter its first and last line numbers, and explain what the reader should notice. Add or reorder stops and preview the tour. Give each tour a title and a short description of what readers will learn. Select **Add another tour** to create or import a different walkthrough. **Create link** includes the menu in the usual share link, with optional passphrase protection. Readers pick a tour on the opening page and can use **All tours** to choose another. Each tour reads its own pinned revision. The token still grants repository-wide read access.
 
 You can also import an agent’s JSON or download your draft to continue later. Downloads contain the tour title, commit and stops. Keep credentials out of titles and notes. Draft edits live in the tab until you download them or create a link.
 
@@ -35,7 +35,7 @@ Use SVG, PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, or self-contained UTF-8 HTML, up 
 
 ## Give this to your coding agent
 
-> Write a Keyhole guided tour for a new contributor. Follow one real request from entry point to visible result. Read the files at a full commit SHA and choose three to five short, meaningful excerpts. Give each stop a descriptive title and explain what decision the code makes, why it matters, and how it leads to the next stop. Use exact repository-relative paths and inclusive, 1-based line numbers. When the author supplies a visualization, reference its existing file and add a description. Check every excerpt and asset path against the pinned revision. Save version 1 JSON under .keyhole/tours/ and validate it with Keyhole’s tour checker. Return the file and validation result.
+> Write a Keyhole guided tour for a new contributor. Follow one real request from entry point to visible result. Read the files at a full commit SHA and choose three to five short, meaningful excerpts. Give each stop a descriptive title and explain what decision the code makes, why it matters, and how it leads to the next stop. Use exact repository-relative paths and inclusive, 1-based line numbers. When the author supplies a visualization, reference its existing file and add a description. Check every excerpt and asset path against the pinned revision. For each topic, give the tour a distinct title and an optional `description` of up to 400 characters for the opening page. Save version 1 JSON under .keyhole/tours/ and validate it with Keyhole’s tour checker. Return the file and validation result.
 
 A manifest needs no credentials. An editor or coding agent can use the published schema with the optional JSON property `"$schema": "https://ishaan2006.github.io/keyhole/tour.schema.json"`. Source text stays in Git. Example notes live in the sample manifest above.
 
@@ -49,7 +49,7 @@ In Keyhole itself, use `npm run tour:check -- .keyhole/tours/how-keyhole-works.j
 
 ## Share a tour file
 
-Commit a manifest under `.keyhole/tours/<name>.json`. The repository viewer lists it under **Guided tours**. A link to that file opens the tour. In private repositories, use the regular Keyhole share flow and set the starting file to the manifest path.
+Commit a manifest under `.keyhole/tours/<name>.json`. The repository opening page lists each manifest under **Choose a tour**, using its title, description and stop count. Older manifests show the first few stop titles as a summary. A link to that file opens the tour. In private repositories, use the regular Keyhole share flow and set the starting file to the manifest path.
 
 For public repositories, anyone can construct a credential-free link:
 
@@ -57,4 +57,4 @@ For public repositories, anyone can construct a credential-free link:
 https://ishaan2006.github.io/keyhole/#/tour/OWNER/REPO/MANIFEST_COMMIT/FILENAME.json
 ```
 
-Use the full SHA of the commit containing the manifest in the URL. Inside the manifest, pin the earlier source commit you inspected. URL-encode the filename if needed. Public tours read GitHub anonymously and share its unauthenticated API rate limit. Private tours use the repository token in the share link.
+Omit `/FILENAME.json` to share the menu of all tours in that revision. Use the full SHA of the commit containing the manifest in the URL. Inside the manifest, pin the earlier source commit you inspected. URL-encode the filename if needed. Public tours read GitHub anonymously and share its unauthenticated API rate limit. Private tours use the repository token in the share link.

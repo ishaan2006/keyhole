@@ -6,7 +6,7 @@ GitHub has no "anyone with the link can view" option for private repos ([communi
 
 ## Guided code tours
 
-Show readers a sequence of annotated code excerpts pinned to a commit. Attach your own images or interactive HTML visualizations to individual stops. Build a tour in the browser or ask a coding agent to write the same JSON file. [Try the source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Authoring guide and agent prompt](docs/TOURS.md)
+Give readers a choice of guided tours on the repository opening page. Each tour explains a different topic through annotated code excerpts pinned to a commit. Attach your own images or interactive HTML visualizations to individual stops. Build a tour in the browser or ask a coding agent to write the same JSON file. [Try the source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Authoring guide and agent prompt](docs/TOURS.md)
 
 ## Who it's for
 

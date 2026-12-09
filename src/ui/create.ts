@@ -162,26 +162,45 @@ export function renderCreate(root: HTMLElement): void {
     const editorHost = h("div");
     const makeStatus = h("div", {"aria-live": "polite"});
     const client = verified!.client;
-    let editor: ReturnType<typeof tourEditor> | undefined;
+    const editors = new Map<HTMLElement, ReturnType<typeof tourEditor>>();
+    const drafts = h("div");
+    let revision = "";
+    function numberTours() {
+      Array.from(drafts.children).forEach((draft, i) => {
+        draft.querySelector("summary")!.textContent = `Tour ${i + 1}`;
+      });
+    }
+    function addTour() {
+      const editor = tourEditor(client, revision, undefined, true);
+      const wrapper = h("section", {class: "tour-draft"});
+      const remove = h("button", {type: "button", class: "btn btn-sm"}, "Remove tour");
+      remove.onclick = () => { editors.delete(wrapper); wrapper.remove(); numberTours(); };
+      wrapper.append(editor.element, remove);
+      editors.set(wrapper, editor);
+      drafts.append(wrapper);
+      numberTours();
+    }
+    const addAnother = h("button", {type: "button", class: "btn", onclick: addTour}, "Add another tour");
     let attempt = 0;
     include.onchange = async () => {
       const request = ++attempt;
       pathInput.disabled = include.checked;
       refSelect.disabled = include.checked;
       editorHost.hidden = !include.checked;
-      if (!include.checked || editor) return;
+      if (!include.checked || revision) return;
       editorHost.replaceChildren(spinner("Finding source revision"));
       try {
-        const revision = await client.getLatestCommit(refSelect.value);
+        const head = await client.getLatestCommit(refSelect.value);
         if (request !== attempt) return;
-        editor = tourEditor(client, revision.sha, undefined, true);
-        editorHost.replaceChildren(editor.element);
+        revision = head.sha;
+        addTour();
+        editorHost.replaceChildren(drafts, addAnother);
       } catch (error) {
         if (request !== attempt) return;
         editorHost.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)));
       }
     };
-    refSelect.onchange = () => { editor = undefined; editorHost.replaceChildren(); };
+    refSelect.onchange = () => { revision = ""; editors.clear(); drafts.replaceChildren(); editorHost.replaceChildren(); };
 
     makeBtn.addEventListener("click", async () => {
       if (!verified) return;
@@ -190,13 +209,14 @@ export function renderCreate(root: HTMLElement): void {
       makeStatus.replaceChildren();
       result.hidden = true;
       try {
-        if (include.checked && !editor) throw new Error("Wait for the tour editor to load, or turn off the tour to share the repository.");
-        const tour = include.checked ? await editor!.readValidated() : undefined;
-        const share: Share = { ...verified.share, tour, ref: tour?.commit ?? refSelect.value, label: labelInput.value.trim() || undefined };
+        if (include.checked && !revision) throw new Error("Wait for the tour editor to load, or turn off the tour to share the repository.");
+        if (include.checked && !editors.size) throw new Error("Add a tour or turn off the tour menu.");
+        const tours = include.checked ? await Promise.all(Array.from(editors.values(), editor => editor.readValidated())) : undefined;
+        const share: Share = { ...verified.share, tours, ref: tours ? revision : refSelect.value, label: labelInput.value.trim() || undefined };
         const payload = await encodeShare(share, passInput.value || undefined);
-        const path = tour ? "" : pathInput.value.trim().replace(/^\/+|\/+$/g, "");
+        const path = tours ? "" : pathInput.value.trim().replace(/^\/+|\/+$/g, "");
         const url = `${location.origin}${location.pathname}${shareHash(payload, path)}`;
-        if (tour && url.length > 16000) throw new Error("This tour is too long to embed in a link. Download the tour JSON, commit it under .keyhole/tours/, then share its file path.");
+        if (tours && url.length > 16000) throw new Error("These tours are too long to embed in one link. Download each tour JSON, commit them under .keyhole/tours/, then share the repository root.");
         renderResult(url, Boolean(passInput.value), share, path);
       } catch (error) {
         makeStatus.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)));
@@ -213,7 +233,7 @@ export function renderCreate(root: HTMLElement): void {
         field("Title for viewers (optional)", labelInput),
       ),
       field("Start at file or folder (optional)", pathInput, "This controls where the viewer opens. The token still grants access to the entire repository."),
-      h("label", {class: "tour-opt"}, include, " Include a guided tour"), editorHost,
+      h("label", {class: "tour-opt"}, include, " Add guided tours to the opening page"), editorHost,
       field("Passphrase (optional)", passInput, "Encrypts the token inside the link. Send the passphrase separately, e.g. by text. There is no way to recover it."),
       h("div", { class: "actions" }, makeBtn), makeStatus,
     );

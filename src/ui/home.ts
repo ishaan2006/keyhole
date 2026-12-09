@@ -1,3 +1,5 @@
+import { demoTours } from "./demo-tours";
+import { tourList } from "./tour-list";
 import { h } from "../dom";
 import { brand, REPO_URL } from "./common";
 
@@ -16,9 +18,9 @@ export function renderHome(root: HTMLElement): void {
         ),
         h("div", { class: "actions" },
           h("a", { href: "#/new", class: "btn btn-primary" }, "Create a share link"),
-          h("a", { href: "#/demo", class: "btn" }, "Tour the source code"),
         ),
       ),
+      tourList(demoTours, "Explore Keyhole’s source"),
       h("section", { class: "uses" },
         h("h2", null, "Made for"),
         h("ul", { class: "cards" },

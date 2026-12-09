@@ -1,6 +1,7 @@
 {
   "version": 1,
   "title": "Follow a Keyhole link",
+  "description": "Follow a private share from the owner’s browser to GitHub and see what changes when access is revoked.",
   "commit": "b2a91c9a8e77c24466af4e2dc119089fb808f9c9",
   "stops": [
     {

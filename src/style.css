@@ -306,3 +306,12 @@ a.is-file::before { border: 1.5px solid var(--muted); width: 9px; height: 11px; 
 .tour-figure iframe { display: block; width: 100%; height: clamp(280px, 55vh, 640px); margin-bottom: 8px; border: 0; background: white; }
 .tour-figure figcaption { margin-top: 8px; color: var(--muted); font-size: 14px; }
 .visual-description { margin: 0 0 8px; }
+.tour-list { margin: 24px 0; }
+.tour-list ul { list-style: none; padding: 0; border-top: 1px solid var(--line); }
+.tour-list li { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.tour-list li > a { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.tour-list li > a span { flex: none; }
+.tour-list p { max-width: 70ch; margin: 4px 0 0; color: var(--muted); }
+.tour-draft { margin: 12px 0 20px; }
+.tour-draft .tour-editor { margin-bottom: 6px; }
+a + .tour-reader { margin-top: 12px; }

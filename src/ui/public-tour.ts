@@ -1,33 +1,48 @@
-import example from "../../.keyhole/tours/how-keyhole-works.json";
 import { h } from "../dom";
 import { GitHubClient } from "../github";
-import { parseTour } from "../tour";
+import type { Tour } from "../tour";
 import { brand, notice, spinner } from "./common";
+import { demoTours } from "./demo-tours";
+import { repoTourList } from "./tour-list";
 import { openTourFile, tourReader, tourSources } from "./tours";
 
 export async function renderPublicTour(root: HTMLElement, hash: string) {
   const main = h("main", {class: "page"}, spinner("Opening tour"));
   root.append(h("header", {class: "topbar"}, brand()), main);
-  document.title = "Guided tour · Keyhole";
+  document.title = "Guided tours · Keyhole";
   try {
-    let owner = "ishaan2006", repo = "keyhole";
-    let tour = parseTour(example);
-    const match = /^#\/tour\/([\w-]+)\/([\w.-]+)\/([0-9a-f]{40})\/([^/]+)$/.exec(hash);
-    if (hash !== "#/demo" && !match) throw new Error("This public tour link needs an owner, repository, commit and tour filename.");
-    if (match) [,owner,repo] = match;
+    const demo = hash === "#/demo" || hash.startsWith("#/demo/");
+    const match = /^#\/tour\/([\w-]+)\/([\w.-]+)\/([0-9a-f]{40})(?:\/([^/]+))?$/.exec(hash);
+    if (!demo && !match) throw new Error("This tour link needs an owner, repository and full commit SHA.");
+    const owner = match?.[1] ?? "ishaan2006";
+    const repo = match?.[2] ?? "keyhole";
     const client = new GitHubClient(undefined, owner, repo);
     const sources = tourSources(client);
+    let tour: Tour;
+    let back = "#/";
     if (match) {
+      back = `#/tour/${owner}/${repo}/${match[3]}`;
+      const files = await sources.files(match[3]);
+      if (!match[4]) {
+        main.replaceChildren(repoTourList(client, files.values(), path => back + "/" + encodeURIComponent(path.split("/").pop()!))
+          ?? notice("info", "This revision has no guided tours."));
+        return;
+      }
       const name = decodeURIComponent(match[4]);
       if (!/^[^/\\]+\.json$/.test(name)) throw new Error("Invalid tour filename.");
-      const entry = (await sources.files(match[3])).get(".keyhole/tours/" + name);
+      const entry = files.get(".keyhole/tours/" + name);
       if (!entry) throw new Error("The tour file is missing at this revision.");
       tour = await openTourFile(client, entry);
+    } else {
+      const href = hash === "#/demo" ? "#/demo/how-keyhole-works.json" : hash;
+      const choice = demoTours.find(item => item.href === href);
+      if (!choice) throw new Error("This demo tour could not be found.");
+      tour = choice.tour;
     }
     if (!main.isConnected) return;
     document.title = tour.title + " · Keyhole";
-    main.replaceChildren(tourReader(tour, sources, stop => `https://github.com/${owner}/${repo}/blob/${tour.commit}/${stop.file.split("/").map(encodeURIComponent).join("/")}#L${stop.start}-L${stop.end}`));
+    main.replaceChildren(h("a", {href: back}, "All tours"), tourReader(tour, sources, stop => `https://github.com/${owner}/${repo}/blob/${tour.commit}/${stop.file.split("/").map(encodeURIComponent).join("/")}#L${stop.start}-L${stop.end}`));
   } catch (error) {
-    main.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)));
+    main.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)), h("a", {href: "#/"}, "Home"));
   }
 }

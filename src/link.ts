@@ -20,6 +20,7 @@ import { parseTour, type Tour } from "./tour";
 
 export interface Share {
   tour?: Tour;
+  tours?: Tour[];
   owner: string;
   repo: string;
   /** Branch/tag the viewer opens on. Not a security boundary (see SECURITY.md). */
@@ -36,6 +37,7 @@ export interface Share {
 /** Compact on-the-wire shape to keep links short. */
 interface WireV1 {
   tour?: Tour;
+  tours?: Tour[];
   v: 1;
   o: string;
   r: string;
@@ -74,8 +76,14 @@ export class LinkError extends Error {}
 
 // ---------- (de)serialisation ----------
 
+function parseTours(value: unknown): Tour[] {
+  if (!Array.isArray(value) || !value.length) throw new LinkError("A tour menu needs at least one tour.");
+  return value.map(parseTour);
+}
+
 function toWire(s: Share): WireV1 {
   const w: WireV1 = { v: 1, o: s.owner, r: s.repo, t: s.token, c: s.createdAt };
+  if (s.tours) w.tours = parseTours(s.tours);
   if (s.tour) w.tour = parseTour(s.tour);
   if (s.ref) w.b = s.ref;
   if (s.label) w.l = s.label;
@@ -89,6 +97,7 @@ function fromWire(raw: unknown): Share {
     throw new LinkError("Link is malformed or from an unsupported version.");
   }
   return {
+    ...(w.tours === undefined ? {} : {tours: parseTours(w.tours)}),
     ...(w.tour === undefined ? {} : {tour: parseTour(w.tour)}),
     owner: w.o,
     repo: w.r,
@@ -173,13 +182,15 @@ export class WrongPassphraseError extends LinkError {}
 export type Route =
   | { kind: "home" }
   | { kind: "new" }
-  | { kind: "share"; payload: string; path: string; ref?: string };
+  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number };
 
 /** Parse `location.hash` into a route. */
 export function parseHash(hash: string): Route {
   const h = hash.replace(/^#/, "");
   if (h === "" || h === "/") return { kind: "home" };
   if (h === "/new") return { kind: "new" };
+  const selected = /^\/s\/([pe]\.[A-Za-z0-9_-]+)\?tour=([1-9]\d*)$/.exec(h);
+  if (selected) return {kind: "share", payload: selected[1], path: "", tourNumber: Number(selected[2])};
   const m = /^\/s\/([pe]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
   if (m) {
     const segments = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);

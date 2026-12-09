@@ -12,7 +12,7 @@ let last: string | undefined;
 function route() {
   const hash = location.hash;
 
-  if (hash === "#/demo" || hash.startsWith("#/tour/")) {
+  if (hash === "#/demo" || hash.startsWith("#/demo/") || hash.startsWith("#/tour/")) {
     resetViewer();
     last = "tour";
     clear(root);
@@ -33,7 +33,7 @@ function route() {
   if (r.kind === "share") {
     if (last !== "share") clear(root);
     last = "share";
-    void renderShare(root, r.payload, r.path, r.ref);
+    void renderShare(root, r.payload, r.path, r.ref, r.tourNumber);
     window.scrollTo(0, 0);
     return;
   }

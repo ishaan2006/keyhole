@@ -18,6 +18,7 @@ import { GitHubClient, GitHubError, type CommitInfo, type RepoInfo, type TreeEnt
 import { decodeShare, isEncrypted, shareHash, WrongPassphraseError, type Share } from "../link";
 import { brand, logo, notice, spinner } from "./common";
 
+import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
 import { openTourFile, tourEditor, tourReader, tourSources } from "./tours";
 
@@ -49,10 +50,10 @@ function blobUrl(bytes: Uint8Array, type: string): string {
 }
 
 /** Entry point for `#/s/<payload>/<path>`. */
-export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string): Promise<void> {
+export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string, tourNumber?: number): Promise<void> {
   if (session?.payload === payload) {
     if (routeRef && routeRef !== session.ref) session = await loadRef(session, routeRef);
-    renderShell(root, session, path);
+    renderShell(root, session, path, tourNumber);
     return;
   }
   session = undefined;
@@ -73,7 +74,7 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
     const repo = await client.getRepo();
     const ref = routeRef || share.ref || repo.defaultBranch;
     session = await loadRef({ payload, share, client, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
-    renderShell(root, session, path);
+    renderShell(root, session, path, tourNumber);
   } catch (e) {
     fatal(root, e instanceof Error ? e.message : String(e), share);
   }
@@ -143,7 +144,7 @@ function fatal(root: HTMLElement, message: string, share?: Share) {
 // ---------------------------------------------------------------------------
 // Shell: top bar, file tree, content pane
 
-function renderShell(root: HTMLElement, s: Session, path: string) {
+function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: number) {
   revokeBlobUrls();
   clear(root);
   const title = s.share.label || s.repo.fullName;
@@ -153,6 +154,13 @@ function renderShell(root: HTMLElement, s: Session, path: string) {
   const sidebar = renderSidebar(s, path);
 
   root.append(renderTopbar(root, s, title, path), h("div", { class: "layout" }, sidebar, content));
+  if (tourNumber !== undefined) {
+    const tour = s.share.tours?.[tourNumber - 1];
+    content.append(h("a", {href: shareHash(s.payload)}, "All tours"));
+    content.append(tour ? tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit))
+      : notice("warn", "This tour is missing from the share link."));
+    return;
+  }
   renderPath(content, s, path).catch((e) => {
     clear(content);
     content.append(notice("error", e instanceof Error ? e.message : String(e)));
@@ -296,7 +304,7 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
   }
   if (isTourPath(path)) {
     const tour = await openTourFile(s.client, entry);
-    el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
+    el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
     return;
   }
   return renderFile(el, s, entry);
@@ -319,9 +327,9 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
       const tour = s.share.tour;
       el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)));
     }
-    const tours = s.tree.filter(entry => entry.type === "blob" && isTourPath(entry.path));
-    if (tours.length) el.append(h("section", {class: "tour-list"}, h("h2", null, "Guided tours"),
-      h("ul", null, ...tours.map(entry => h("li", null, h("a", {href: shareHash(s.payload, entry.path, s.commit?.sha ?? s.ref)}, entry.path.split("/").pop()!.slice(0, -5)))))));
+    const menu = repoTourList(s.client, s.tree, path => shareHash(s.payload, path, s.commit?.sha ?? s.ref),
+      s.share.tours?.map((tour, i) => ({tour, href: shareHash(s.payload) + "?tour=" + (i + 1)})));
+    if (menu) el.append(menu);
     if (s.commit) el.append(tourEditor(s.client, s.commit.sha).element);
   }
   if (!dir && s.repo.description) el.append(h("p", { class: "repo-desc" }, s.repo.description));

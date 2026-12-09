@@ -22,6 +22,7 @@ export interface TourStop {
 }
 
 export interface Tour {
+  description?: string;
   version: 1;
   title: string;
   commit: string;
@@ -74,7 +75,7 @@ export function parseTour(raw: unknown): Tour {
     return { title: label(stop.title, prefix + " title", 120), file, start, end, note: label(stop.note, prefix + " note", 2000),
       ...(stop.visualization === undefined ? {} : {visualization: parseVisualization(stop.visualization, prefix)}) };
   });
-  return { version: 1, title: label(data.title, "Tour title", 120), commit: data.commit.toLowerCase(), stops };
+  return { version: 1, ...(data.description === undefined ? {} : {description: label(data.description, "Tour description", 400)}), title: label(data.title, "Tour title", 120), commit: data.commit.toLowerCase(), stops };
 }
 
 export function readTour(bytes: Uint8Array): Tour {

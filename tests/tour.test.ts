@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import manifest from "../.keyhole/tours/how-keyhole-works.json";
 import { excerpt, parseTour, readTour, isTourPath, TOUR_BYTES } from "../src/tour";
-import { decodeShare, encodeShare } from "../src/link";
+import { decodeShare, encodeShare, parseHash, shareHash } from "../src/link";
 
 const tour = parseTour(manifest);
 const stop = tour.stops[0];
@@ -34,6 +34,19 @@ describe("guided tours", () => {
     const visual = {file: "fig.htm", alt: "Flow by stage"};
     expect(parseTour({...tour, stops: [{...stop, visualization: visual}]}).stops[0].visualization).toEqual(visual);
     expect(() => parseTour({...tour, stops: [{...stop, visualization: {...visual, alt: " "}}]})).toThrow(/description/);
+  });
+  it.each([undefined, "menu phrase"])("preserves independent tours, order and descriptions in one link", async phrase => {
+    const another = {...tour, title: "Second topic", description: "Learn a different part.", commit: "a".repeat(40)};
+    const share = {owner: "example", repo: "demo", token: "fixture", createdAt: 1, tours: [tour, another]};
+    expect(await decodeShare(await encodeShare(share, phrase), phrase)).toEqual(share);
+  });
+  it("distinguishes selection from a file containing a query character", () => {
+    expect(parseHash("#/s/p.abc?tour=2")).toEqual({kind: "share", payload: "p.abc", path: "", tourNumber: 2});
+    expect(parseHash(shareHash("p.abc", "file?tour=2"))).toMatchObject({kind: "share", path: "file?tour=2"});
+  });
+  it("rejects malformed tour lists and overlong menu descriptions", async () => {
+    await expect(encodeShare({owner: "a", repo: "b", token: "x", createdAt: 1, tours: []})).rejects.toThrow(/at least one/);
+    expect(() => parseTour({...tour, description: "a".repeat(401)})).toThrow(/description/);
   });
   it("discovers only manifests under the tour directory", () => {
     expect(isTourPath(".keyhole/tours/intro.json")).toBe(true);
