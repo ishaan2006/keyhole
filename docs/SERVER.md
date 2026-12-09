@@ -13,10 +13,12 @@ https://you.github.io/keyhole/#/s/k.<server URL + link ID>
 | Token inside the link | Yes, a viewer can extract it | **No** |
 | Revoke one link | Deleting the token revokes every link made from it | **Each link separately** |
 | Expiry | The token's expiry | **Per link**, or none |
+| Limit to a branch or folder | No, the token reads the whole repo | **Yes, enforced by the server** |
+| View counts | No | **Yes** |
 | Something to run | Nothing | A Cloudflare Worker (free tier) |
 | Who you trust | The static site | The static site, plus your Worker |
 
-The Worker only forwards five read-only GitHub requests (repo, branches, tree, commit, blob) for the one repository each link names. It never returns the token, and only your Keyhole site's origin may call it from a browser.
+The Worker only forwards six read-only GitHub requests (repo, branches, tree, commit, commit list, blob) for the one repository each link names. It never returns the token, and only your Keyhole site's origin may call it from a browser.
 
 ## Set it up (about 10 minutes)
 
@@ -39,7 +41,20 @@ npx wrangler deploy                           # prints https://keyhole-server.<y
 
 **3. Point your Keyhole site at it.** In your Keyhole repository on GitHub, open **Settings → Secrets and variables → Actions → Variables**. Add `KEYHOLE_SERVER_URL` with the Worker URL from step 2, then re-run the **Test and deploy** workflow (or push to `main`). The build adds that URL, and only that URL, to the page's Content Security Policy.
 
-**4. Create links.** Open `https://you.github.io/keyhole/#/server`, enter your admin key, and create a link. The same page lists your active links and revokes them.
+**4. Create links.** Open `https://you.github.io/keyhole/#/server`, enter your admin key, and create a link. The same page lists your active links with their view counts, and revokes them.
+
+**Updating.** After pulling a new Keyhole version, run `npx wrangler deploy` in `worker/` again so the Worker matches the site.
+
+## Limit what a link shows
+
+- **Lock to a branch.** The viewer sees that branch and the commits in its history, and nothing else. The Worker checks each requested commit with GitHub's compare API (cached for an hour) and lists only that branch.
+- **Limit to a folder or file.** The Worker filters the file tree down to that path (plus the folders above it, so viewers can navigate), removes other files from commit diffs, limits history to the path, and serves a file's contents only after finding its SHA inside the path in the requested revision's tree.
+
+Both can be combined. A blob shared by an in-scope and an out-of-scope file is served, since the bytes are identical.
+
+## View counts
+
+Each time a link is opened, the Worker adds one to a counter in KV and shows it on `#/server`. Counts are approximate: KV is eventually consistent, and Cloudflare's free plan allows 1,000 KV writes a day, so a heavily viewed server may want the paid plan.
 
 ## How it's protected
 
@@ -51,7 +66,7 @@ npx wrangler deploy                           # prints https://keyhole-server.<y
 
 ### What a server link doesn't change
 
-- A viewer can still read the whole repository the link names, including every branch and its history, until you revoke the link. A server link hides the token, but it doesn't limit what the link shows.
+- Without a branch or folder limit, a viewer can read the whole repository the link names, including every branch and its history, until you revoke the link.
 - Your Worker is now part of what you trust. Anyone who can change it, or read its secrets in Cloudflare, can use the token.
 - All links on one server share the token's GitHub rate limit of 5,000 requests per hour.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handle, upstreamPath, type Env, type KVNamespace, type LinkRecord } from "../worker/src/index";
+import { clearCache, handle, inScope, parseViewerRequest, validScopePath, type Env, type KVNamespace, type LinkRecord } from "../worker/src/index";
 
 const ADMIN = "a-very-long-admin-key-for-tests-123456";
 const SITE = "https://me.github.io";
@@ -117,10 +117,121 @@ describe("keyhole server: viewer proxy", () => {
   });
 });
 
-describe("upstreamPath", () => {
+describe("parseViewerRequest", () => {
   const record: LinkRecord = { owner: "Me", repo: "Secret", createdAt: 0 };
-  it("rebuilds the path from the stored record", () => {
-    expect(upstreamPath(record, ["repos", "me", "secret"], new URLSearchParams())).toBe("/repos/Me/Secret");
-    expect(upstreamPath(record, ["repos", "me", "secret", "branches"], new URLSearchParams("per_page=500"))).toBeUndefined();
+  const parse = (path: string) => {
+    const [p, q] = path.split("?");
+    return parseViewerRequest(record, p.split("/"), new URLSearchParams(q));
+  };
+  it("accepts the viewer's reads and nothing else", () => {
+    expect(parse("repos/me/secret")).toEqual({ kind: "repo" });
+    expect(parse("repos/me/secret/branches?per_page=500")).toBeUndefined();
+    expect(parse("repos/me/secret/commits?sha=main&path=src/a.ts&per_page=30&page=2")).toEqual({ kind: "commits", sha: "main", path: "src/a.ts", perPage: 30, page: 2 });
+    expect(parse("repos/me/secret/commits?path=../x")).toBeUndefined();
+    expect(parse(`repos/me/secret/git/blobs/${"a".repeat(40)}?ref=main`)).toEqual({ kind: "blob", sha: "a".repeat(40), ref: "main" });
+    expect(parse("repos/me/secret/compare/a...b")).toBeUndefined();
+  });
+  it("checks scope paths", () => {
+    expect(validScopePath("docs/guide")).toBe(true);
+    for (const bad of ["", "/abs", "a//b", "a/../b", "./a", "a/"]) expect(validScopePath(bad)).toBe(false);
+    const scoped: LinkRecord = { ...record, path: "docs" };
+    expect(inScope(scoped, "docs")).toBe(true);
+    expect(inScope(scoped, "docs/a.md")).toBe(true);
+    expect(inScope(scoped, "docs-old/a.md")).toBe(false);
+    expect(inScope(scoped, "src/a.ts")).toBe(false);
+  });
+});
+
+// A small fake GitHub for scoped links: two commits on main, a feature branch, and a few files.
+const OLD = "1".repeat(40), HEAD = "2".repeat(40), FEATURE = "3".repeat(40);
+const BLOB = { readme: "a".repeat(40), guide: "b".repeat(40), secret: "c".repeat(40) };
+const TREE = [
+  { path: "README.md", type: "blob", sha: BLOB.readme },
+  { path: "docs", type: "tree", sha: "d".repeat(40) },
+  { path: "docs/guide.md", type: "blob", sha: BLOB.guide },
+  { path: "src", type: "tree", sha: "e".repeat(40) },
+  { path: "src/secret.ts", type: "blob", sha: BLOB.secret },
+];
+
+function scopedSetup() {
+  const base = setup();
+  clearCache();
+  const fetchImpl = async (url: string) => {
+    base.calls.push({ url, auth: null });
+    const u = new URL(url);
+    const p = u.pathname.replace("/repos/me/secret", "");
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    if (p === "") return reply({ full_name: "me/secret", default_branch: "main" });
+    if (p.startsWith("/compare/")) {
+      const [from] = p.slice(9).split("...");
+      return reply({ status: from === OLD || from === HEAD ? "ahead" : "diverged" });
+    }
+    if (p.startsWith("/git/trees/")) return reply({ sha: "t", truncated: false, tree: TREE });
+    if (p.startsWith("/commits/")) return reply({ sha: HEAD, commit: { message: "m", author: { name: "a", date: "2026-01-01T00:00:00Z" } },
+      files: [{ filename: "docs/guide.md", additions: 2, deletions: 1, patch: "@@" }, { filename: "src/secret.ts", additions: 5, deletions: 0, patch: "+key" }] });
+    if (p === "/commits") return reply([]);
+    if (p.startsWith("/git/blobs/")) return reply({ content: "", encoding: "base64" });
+    return reply({}, 404);
+  };
+  const call = (path: string) => handle(new Request("https://server.example" + path, { headers: { Origin: SITE } }), base.env, fetchImpl);
+  const link = async (record: Partial<LinkRecord>) => {
+    const id = "s".repeat(21) + Object.keys(record).length;
+    base.kv.data.set("link:" + id, JSON.stringify({ owner: "me", repo: "secret", createdAt: 1, ...record }));
+    return (p: string) => call(`/l/${id}/repos/me/secret/${p}`);
+  };
+  return { ...base, call, link };
+}
+
+describe("keyhole server: scoped links", () => {
+  it("a folder link sees only that folder", async () => {
+    const { link } = scopedSetup();
+    const get = await link({ path: "docs" });
+    const tree = (await (await get("git/trees/main?recursive=1")).json()) as { tree: { path: string }[] };
+    expect(tree.tree.map((e) => e.path)).toEqual(["docs", "docs/guide.md"]);
+    expect((await get(`git/blobs/${BLOB.guide}?ref=main`)).status).toBe(200);
+    expect((await get(`git/blobs/${BLOB.secret}?ref=main`)).status).toBe(404);
+    expect((await get(`git/blobs/${BLOB.readme}`)).status).toBe(404);
+    const commit = (await (await get(`commits/${HEAD}`)).json()) as { files: { filename: string }[]; stats: { additions: number } };
+    expect(commit.files.map((f) => f.filename)).toEqual(["docs/guide.md"]);
+    expect(commit.stats.additions).toBe(2);
+    expect((await get("commits?sha=main&path=src")).status).toBe(404);
+  });
+
+  it("a folder link's history is limited to the folder", async () => {
+    const { link, calls } = scopedSetup();
+    const get = await link({ path: "docs" });
+    expect((await get("commits?sha=main")).status).toBe(200);
+    expect(calls.at(-1)!.url).toContain("path=docs");
+  });
+
+  it("a branch-locked link sees the branch and its history only", async () => {
+    const { link } = scopedSetup();
+    const get = await link({ ref: "main", lockRef: true });
+    expect(await (await get("branches")).json()).toEqual([{ name: "main" }]);
+    expect((await get("git/trees/main?recursive=1")).status).toBe(200);
+    expect((await get(`git/trees/${OLD}?recursive=1`)).status).toBe(200);
+    expect((await get("git/trees/feature?recursive=1")).status).toBe(404);
+    expect((await get(`git/trees/${FEATURE}?recursive=1`)).status).toBe(404);
+    expect((await get(`commits/${FEATURE}`)).status).toBe(404);
+    expect((await get("commits?sha=feature")).status).toBe(404);
+    expect((await get(`git/blobs/${BLOB.secret}?ref=${FEATURE}`)).status).toBe(404);
+    expect((await get(`git/blobs/${BLOB.secret}?ref=main`)).status).toBe(200);
+  });
+
+  it("counts views and reports them to the owner", async () => {
+    const { create, call, admin } = setup();
+    const { id } = await create({ owner: "me", repo: "secret" });
+    await call(`/l/${id}/info`);
+    await call(`/l/${id}/info`);
+    const list = (await (await admin("/admin/links")).json()) as { links: { views: number }[] };
+    expect(list.links[0].views).toBe(2);
+  });
+
+  it("stores scope settings on create", async () => {
+    const { create } = setup();
+    const link = await create({ owner: "me", repo: "secret", ref: "main", lockRef: true, path: "docs" });
+    expect(link).toMatchObject({ ref: "main", lockRef: true, path: "docs" });
+    const bad = await create({ owner: "me", repo: "secret", path: "../etc" });
+    expect((bad as unknown as { message: string }).message).toMatch(/path/);
   });
 });

@@ -54,7 +54,9 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 - **Optional passphrase.** AES-256-GCM, with the key derived using PBKDF2-SHA256 at 600,000 iterations.
 - **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching and ZIP download.
 - **Deep links** to a specific file or branch.
-- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, and you revoke each one separately.
+- **Commit history and diffs.** Browse the log for the repo, a folder or a file, and read each commit's changes.
+- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, you revoke each one separately, see how often it was opened, and can limit it to one branch or one folder or file.
+- **Snapshot links** (optional). Freeze one revision, encrypt it in your browser and store it as a secret gist. The link holds the key and no token, and needs no server. Delete the gist to revoke it.
 
 </td>
 <td width="50%" valign="top">
@@ -82,7 +84,7 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 
 ## How it works
 
-There is no Keyhole server. The link itself carries the credential, in the one part of a URL that browsers never send anywhere.
+By default there is no Keyhole server. The link itself carries the credential, in the one part of a URL that browsers never send anywhere.
 
 <p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"></p>
 
@@ -98,25 +100,26 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 | Risk | How Keyhole handles it |
 |---|---|
 | A token that reaches too much | **Classic tokens are refused.** Fine-grained tokens are checked, and Keyhole warns if one can see other private repos. |
-| A token sent somewhere it shouldn't be | A **strict Content Security Policy** only allows `connect-src https://api.github.com`. No inline scripts, no `eval`. |
+| A token sent somewhere it shouldn't be | A **strict Content Security Policy** only allows `connect-src https://api.github.com` (plus GitHub's gist host for snapshots, and your own server if you set one). No inline scripts, no `eval`. |
 | A malicious README | Markdown is **sanitized with DOMPurify**. SVGs render as images, so their scripts never run. |
 | A malicious tour visualization | It runs in **two nested opaque sandboxes** with no network, no storage and no access to the page that holds the token. |
 | A forwarded link | An **optional passphrase** (AES-256-GCM). Tokens expire on their own after 7 to 366 days. |
-| A viewer extracting the token | **Server links** keep the token on your own Cloudflare Worker. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) |
+| A viewer extracting the token | **Server links** keep the token on your own Cloudflare Worker. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) **Snapshot links** hold no token at all: GitHub stores only ciphertext, and the key stays in the link's fragment. |
+| Sharing more than you meant to | Server links can be **limited to one branch, or one folder or file**. The Worker filters trees and diffs and refuses blobs outside the scope. |
 | A crafted ZIP path | Paths containing `..`, absolute paths and empty segments are dropped before zipping. |
 | Data left behind | **No storage of any kind.** No cookies, no localStorage, no analytics. The token lives only in memory. |
 | A compromised build pipeline | GitHub Actions are **pinned to commit SHAs**. |
 
 > [!IMPORTANT]
-> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it (or, for a server link, until you revoke it). Branch selection controls where viewers land, not what they can reach. See the [full threat model](SECURITY.md).
+> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it (or, for a server link, until you revoke it). On token links, branch selection controls where viewers land, not what they can reach. To share less, use a server link limited to a branch or folder, or a snapshot. See the [full threat model](SECURITY.md).
 
 ## Under the hood
 
 - **Zero backend by default.** Strict TypeScript compiles to static files that any web server can host. The optional [Keyhole server](docs/SERVER.md) is a single dependency-free Cloudflare Worker.
 - **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`) and about 106 kB gzipped.
 - **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
-- **A versioned link format.** The `p.` and `e.` prefixes leave room for a future server mode without breaking existing links.
-- **Tested.** 67 unit tests cover the link formats, the crypto round-trips, path handling, tour validation and the server's access rules, and they run on every push in CI.
+- **A versioned link format.** `p.` (plain), `e.` (passphrase), `k.` (server) and `z.` (snapshot) links share one router, so new modes never break old links.
+- **Tested.** 79 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation and the server's access rules, and they run on every push in CI.
 - **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
 
 ## Quick start
@@ -166,11 +169,12 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 ## Roadmap
 
 - [x] Optional **[Keyhole server](docs/SERVER.md)** (Cloudflare Worker): the token stays off the link, with per-link expiry and revocation
-- [ ] Server links limited to one branch, and view counts
-- [ ] Encrypted snapshot links: no server and no token, stored as a secret Gist
-- [ ] Commit history and diffs
-- [ ] Share a single file or folder instead of the whole repo
-- [ ] Lazy-load the syntax highlighter for a faster first load
+- [x] Server links limited to one branch, and view counts
+- [x] Encrypted snapshot links: no server and no token, stored as a secret Gist
+- [x] Commit history and diffs
+- [x] Share a single file or folder instead of the whole repo (server links)
+- [x] Lazy-load the syntax highlighter for a faster first load
+- [ ] A GitHub App instead of a personal token on the server, for short-lived credentials
 
 Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

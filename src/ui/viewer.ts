@@ -1,4 +1,3 @@
-import hljs from "highlight.js/lib/common";
 import { zipSync } from "fflate";
 import { clear, downloadBytes, formatBytes, h, relativeTime } from "../dom";
 import {
@@ -12,10 +11,12 @@ import {
   looksBinary,
   MAX_PREVIEW_BYTES,
 } from "../files";
-import { GitHubClient, GitHubError, type CommitInfo, type RepoInfo, type TreeEntry } from "../github";
-import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, shareHash, WrongPassphraseError, type Share } from "../link";
+import { COMMITS_PER_PAGE, GitHubClient, GitHubError, type CommitDiff, type CommitInfo, type RepoInfo, type RepoReader, type TreeEntry } from "../github";
+import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, shareHash, WrongPassphraseError, type Share, type ShareView } from "../link";
 import { brand, logo, notice, SERVERS, spinner } from "./common";
 import { renderMarkdown } from "./markdown";
+import { decodeSnapshotLink, downloadSnapshot, isSnapshotLink, openSnapshot, SnapshotReader } from "../snapshot";
+import { highlightInto } from "./highlight";
 
 import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
@@ -24,7 +25,9 @@ import { openTourFile, tourEditor, tourReader, tourSources } from "./tours";
 interface Session {
   payload: string;
   share: Share;
-  client: GitHubClient;
+  client: RepoReader;
+  /** What a Keyhole server limits this link to. The server enforces it; the viewer only shows it. */
+  scope?: LinkScope;
   repo: RepoInfo;
   ref: string;
   branches?: string[];
@@ -49,19 +52,21 @@ function blobUrl(bytes: Uint8Array, type: string): string {
 }
 
 /** Entry point for `#/s/<payload>/<path>`. */
-export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string, tourNumber?: number): Promise<void> {
+export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string, tourNumber?: number, view?: ShareView): Promise<void> {
   if (session?.payload === payload) {
     if (routeRef && routeRef !== session.ref) session = await loadRef(session, routeRef);
-    renderShell(root, session, path, tourNumber);
+    renderShell(root, session, path, tourNumber, view);
     return;
   }
   session = undefined;
   document.title = "Shared repository · Keyhole";
 
   let share: Share;
-  let client: GitHubClient | undefined;
+  let client: RepoReader | undefined;
+  let scope: LinkScope | undefined;
   try {
-    if (isServerLink(payload)) ({ share, client } = await openServerLink(payload));
+    if (isServerLink(payload)) ({ share, client, scope } = await openServerLink(payload));
+    else if (isSnapshotLink(payload)) ({ share, client, scope } = await openSnapshotLink(root, payload));
     else share = isEncrypted(payload) ? await askPassphrase(root, payload) : await decodeShare(payload);
   } catch (e) {
     return fatal(root, e instanceof Error ? e.message : String(e));
@@ -74,15 +79,34 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
     client ??= new GitHubClient(share.token, share.owner, share.repo);
     const repo = await client.getRepo();
     const ref = routeRef || share.ref || repo.defaultBranch;
-    session = await loadRef({ payload, share, client, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
-    renderShell(root, session, path, tourNumber);
+    session = await loadRef({ payload, share, client, scope, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
+    // A folder or file link opens on what it shares.
+    if (!path && !view && tourNumber === undefined && scope?.path && session.byPath.has(scope.path)) path = scope.path;
+    renderShell(root, session, path, tourNumber, view);
   } catch (e) {
     fatal(root, e instanceof Error ? e.message : String(e), share);
   }
 }
 
+/** A `z.` link: the encrypted copy lives in a secret gist, and the key never leaves the URL fragment. */
+async function openSnapshotLink(root: HTMLElement, payload: string): Promise<{ share: Share; client: RepoReader; scope: LinkScope }> {
+  const link = decodeSnapshotLink(payload);
+  clear(root);
+  root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner("Downloading and decrypting the snapshot")));
+  const { manifest, blobs } = await openSnapshot(await downloadSnapshot(link.gist), link.key);
+  const share: Share = { owner: manifest.owner, repo: manifest.repo, token: "", ref: manifest.ref, label: manifest.label, createdAt: manifest.createdAt };
+  return { share, client: new SnapshotReader(manifest, blobs), scope: { snapshot: manifest.commit.sha } };
+}
+
+interface LinkScope {
+  path?: string;
+  branch?: string;
+  /** Commit a snapshot froze. */
+  snapshot?: string;
+}
+
 /** A `k.` link holds no token: the owner's Keyhole server adds it when it forwards each request to GitHub. */
-async function openServerLink(payload: string): Promise<{ share: Share; client: GitHubClient }> {
+async function openServerLink(payload: string): Promise<{ share: Share; client: RepoReader; scope: LinkScope }> {
   const { server, id } = decodeServerShare(payload);
   if (!SERVERS.includes(server)) {
     throw new LinkError(`This copy of Keyhole isn't set up to use the server ${new URL(server).host}. Open the link on the Keyhole site it was made with.`);
@@ -96,7 +120,7 @@ async function openServerLink(payload: string): Promise<{ share: Share; client: 
   }
   if (res.status === 401) throw new LinkError("This link has expired or been revoked by its owner.");
   if (!res.ok) throw new LinkError(`The owner's Keyhole server returned an error (${res.status}).`);
-  const info = (await res.json()) as { owner?: unknown; repo?: unknown; ref?: unknown; label?: unknown; createdAt?: unknown; expiresAt?: unknown };
+  const info = (await res.json()) as { owner?: unknown; repo?: unknown; ref?: unknown; lockRef?: unknown; path?: unknown; label?: unknown; createdAt?: unknown; expiresAt?: unknown };
   if (typeof info.owner !== "string" || typeof info.repo !== "string") throw new LinkError("The owner's Keyhole server sent an unexpected reply.");
   const share: Share = {
     owner: info.owner,
@@ -107,7 +131,11 @@ async function openServerLink(payload: string): Promise<{ share: Share; client: 
     createdAt: typeof info.createdAt === "number" ? info.createdAt : 0,
     expiresAt: typeof info.expiresAt === "number" ? info.expiresAt : undefined,
   };
-  return { share, client: new GitHubClient(undefined, share.owner, share.repo, undefined, base) };
+  const scope: LinkScope = {
+    path: typeof info.path === "string" && info.path ? info.path : undefined,
+    branch: info.lockRef === true && share.ref ? share.ref : undefined,
+  };
+  return { share, client: new GitHubClient(undefined, share.owner, share.repo, undefined, base), scope };
 }
 
 async function loadRef(s: Session, ref: string): Promise<Session> {
@@ -174,7 +202,7 @@ function fatal(root: HTMLElement, message: string, share?: Share) {
 // ---------------------------------------------------------------------------
 // Shell: top bar, file tree, content pane
 
-function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: number) {
+function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: number, view?: ShareView) {
   revokeBlobUrls();
   clear(root);
   const title = s.share.label || s.repo.fullName;
@@ -191,7 +219,10 @@ function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: n
       : notice("warn", "This tour is missing from the share link."));
     return;
   }
-  renderPath(content, s, path).catch((e) => {
+  const page = view?.kind === "history" ? renderHistory(content, s, path)
+    : view?.kind === "commit" ? renderCommit(content, s, view.sha)
+    : renderPath(content, s, path);
+  page.catch((e) => {
     clear(content);
     content.append(notice("error", e instanceof Error ? e.message : String(e)));
   });
@@ -221,10 +252,18 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
       s.share.label ? h("span", { class: "muted small" }, s.repo.fullName) : null,
     ),
     refControl,
+    scopeBadge(s.scope),
     h("div", { class: "spacer" }),
     exp ? h("span", { class: "muted small exp", title: new Date(exp * 1000).toLocaleString() }, `Link expires ${relativeTime(exp)}`) : null,
     zipBtn,
   );
+}
+
+function scopeBadge(scope?: LinkScope) {
+  if (scope?.snapshot) return h("span", { class: "scope-badge", title: "A frozen, encrypted copy. It doesn't change when the repository does." }, `Snapshot of ${scope.snapshot.slice(0, 7)}`);
+  if (!scope?.path && !scope?.branch) return null;
+  const parts = [scope.path ? `Only ${scope.path}` : "", scope.branch ? `${scope.branch} only` : ""].filter(Boolean);
+  return h("span", { class: "scope-badge", title: "The owner's Keyhole server limits this link to this part of the repository." }, parts.join(" · "));
 }
 
 function branchSelect(root: HTMLElement, s: Session, path: string) {
@@ -333,7 +372,7 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
     return;
   }
   if (isTourPath(path)) {
-    const tour = await openTourFile(s.client, entry);
+    const tour = await openTourFile(s.client, entry, s.ref);
     el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
     return;
   }
@@ -358,7 +397,7 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
       el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)));
     }
     const menu = repoTourList(s.client, s.tree, path => shareHash(s.payload, path, s.commit?.sha ?? s.ref),
-      s.share.tours?.map((tour, i) => ({tour, href: shareHash(s.payload) + "?tour=" + (i + 1)})));
+      s.share.tours?.map((tour, i) => ({tour, href: shareHash(s.payload) + "?tour=" + (i + 1)})), s.ref);
     if (menu) el.append(menu);
     if (s.commit) el.append(tourEditor(s.client, s.commit.sha).element);
   }
@@ -368,8 +407,10 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
       h("div", { class: "commit" },
         h("strong", null, s.commit.author), " ", h("span", null, s.commit.message),
         h("span", { class: "spacer" }),
-        h("code", null, s.commit.sha.slice(0, 7)), " · ",
+        s.client.hasHistory === false ? h("code", null, s.commit.sha.slice(0, 7))
+          : h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: s.commit.sha }) }, h("code", null, s.commit.sha.slice(0, 7))), " · ",
         relativeTime(Date.parse(s.commit.date) / 1000),
+        ...(s.client.hasHistory === false ? [] : [" · ", h("a", { href: shareHash(s.payload, dir, s.ref, { kind: "history" }) }, "History")]),
       ),
     );
   }
@@ -396,7 +437,7 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   if (readme) {
     const box = h("article", { class: "readme" }, h("div", { class: "file-head" }, h("strong", null, readme.path.slice(prefix.length))), spinner());
     el.append(box);
-    const bytes = await s.client.getBlob(readme.sha);
+    const bytes = await s.client.getBlob(readme.sha, s.ref);
     box.lastChild?.remove();
     const text = new TextDecoder().decode(bytes);
     box.append(isMarkdown(readme.path) ? markdown(s, readme.path, text) : codeBlock(text, undefined));
@@ -406,7 +447,8 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
 async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
   const name = f.path.split("/").pop()!;
   const dl = h("button", { type: "button", class: "btn btn-sm" }, "Download");
-  const head = h("div", { class: "file-head" }, h("strong", null, name), f.size !== undefined ? h("span", { class: "muted" }, formatBytes(f.size)) : null, h("span", { class: "spacer" }), dl);
+  const history = s.client.hasHistory === false ? null : h("a", { href: shareHash(s.payload, f.path, s.ref, { kind: "history" }), class: "btn btn-sm" }, "History");
+  const head = h("div", { class: "file-head" }, h("strong", null, name), f.size !== undefined ? h("span", { class: "muted" }, formatBytes(f.size)) : null, h("span", { class: "spacer" }), history, dl);
   const body = h("div", { class: "file-body" }, spinner());
   el.append(h("article", { class: "file-view" }, head, body));
 
@@ -417,7 +459,7 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
     return;
   }
 
-  const bytes = await s.client.getBlob(f.sha);
+  const bytes = await s.client.getBlob(f.sha, s.ref);
   dl.addEventListener("click", () => downloadBytes(bytes, name));
   clear(body);
 
@@ -458,12 +500,8 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
 
 function codeBlock(text: string, lang: string | undefined) {
   const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  const code = h("code", { class: "hljs" });
-  if (lang && hljs.getLanguage(lang)) {
-    code.innerHTML = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-  } else {
-    code.textContent = text;
-  }
+  const code = h("code", { class: "hljs" }, text);
+  highlightInto(code, lang);
   const gutter = h("pre", { class: "gutter", "aria-hidden": "true" }, lines.map((_, i) => String(i + 1)).join("\n"));
   return h("div", { class: "code" }, gutter, h("pre", { class: "src" }, code));
 }
@@ -472,9 +510,95 @@ function markdown(s: Session, fromPath: string, text: string) {
   return renderMarkdown(text, fromPath, {
     link: (target) => shareHash(s.payload, target, s.ref),
     entry: (path) => s.byPath.get(path),
-    load: (sha) => s.client.getBlob(sha),
+    load: (sha) => s.client.getBlob(sha, s.ref),
     objectUrl: blobUrl,
   });
+}
+
+// ---------------------------------------------------------------------------
+// History and diffs
+
+async function renderHistory(el: HTMLElement, s: Session, path: string) {
+  el.append(breadcrumbs(s, path), h("h2", { class: "page-title" }, `History of ${path || s.repo.fullName.split("/")[1]}`, h("span", { class: "muted small" }, ` on ${shortRef(s.ref)}`)));
+  const list = h("ol", { class: "history" });
+  const more = h("button", { type: "button", class: "btn btn-sm" }, "Show older commits");
+  const status = h("div", null, spinner("Loading commits"));
+  el.append(list, status);
+  let page = 1;
+  async function load() {
+    more.disabled = true;
+    try {
+      const commits = await s.client.listCommits(s.ref, path, page++);
+      status.replaceChildren();
+      for (const c of commits) list.append(historyItem(s, c));
+      if (!list.children.length) status.append(h("p", { class: "muted" }, "No commits found."));
+      if (commits.length === COMMITS_PER_PAGE) status.append(more);
+    } catch (e) {
+      status.replaceChildren(notice("error", e instanceof Error ? e.message : String(e)));
+    } finally {
+      more.disabled = false;
+    }
+  }
+  more.addEventListener("click", load);
+  await load();
+}
+
+function historyItem(s: Session, c: CommitInfo) {
+  return h("li", null,
+    h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: c.sha }), class: "history-msg" }, c.message || "(no message)"),
+    h("div", { class: "muted small" }, c.author, " · ", relativeTime(Date.parse(c.date) / 1000), " · ", h("code", null, c.sha.slice(0, 7))),
+  );
+}
+
+const shortRef = (ref: string) => (/^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : ref);
+const MAX_DIFF_LINES = 3000;
+
+async function renderCommit(el: HTMLElement, s: Session, sha: string) {
+  el.append(breadcrumbs(s, ""), spinner("Loading commit"));
+  let c: CommitDiff;
+  try {
+    c = await s.client.getCommitDiff(sha);
+  } finally {
+    el.lastChild?.remove();
+  }
+  const [title, ...body] = c.fullMessage.split("\n");
+  el.append(
+    h("div", { class: "commit-view" },
+      h("h2", { class: "page-title" }, title || "(no message)"),
+      body.join("\n").trim() ? h("pre", { class: "commit-body" }, body.join("\n").trim()) : null,
+      h("div", { class: "muted small" },
+        c.author, " committed ", relativeTime(Date.parse(c.date) / 1000), " · ", h("code", null, c.sha.slice(0, 7)),
+        ...c.parents.slice(0, 2).flatMap((p) => [" · parent ", h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: p }) }, h("code", null, p.slice(0, 7)))]),
+        " · ", h("a", { href: shareHash(s.payload, "", c.sha) }, "Browse files at this commit"),
+      ),
+      h("p", { class: "diff-stats" }, `${c.files.length} ${c.files.length === 1 ? "file" : "files"} changed, `,
+        h("span", { class: "add" }, `+${c.additions}`), " ", h("span", { class: "del" }, `−${c.deletions}`)),
+    ),
+  );
+  if (c.files.length >= 300) el.append(notice("info", "GitHub returns at most 300 changed files per commit, so this list may be incomplete."));
+  for (const f of c.files) el.append(diffFile(s, c.sha, f));
+}
+
+function diffFile(s: Session, sha: string, f: CommitDiff["files"][number]) {
+  const name = f.previousPath && f.previousPath !== f.path ? `${f.previousPath} → ${f.path}` : f.path;
+  const head = h("div", { class: "file-head" },
+    f.status === "removed" ? h("strong", null, name) : h("a", { href: shareHash(s.payload, f.path, sha) }, h("strong", null, name)),
+    h("span", { class: "muted small" }, f.status), h("span", { class: "spacer" }),
+    h("span", { class: "add small" }, `+${f.additions}`), " ", h("span", { class: "del small" }, `−${f.deletions}`));
+  const box = h("article", { class: "file-view diff-file" }, head);
+  if (!f.patch) {
+    box.append(h("p", { class: "muted diff-note" }, f.additions + f.deletions ? "This diff is too large or binary to show here." : "No content changes."));
+    return box;
+  }
+  const lines = f.patch.split("\n");
+  const pre = h("pre", { class: "diff" });
+  for (const line of lines.slice(0, MAX_DIFF_LINES)) {
+    const kind = line.startsWith("@@") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "ctx";
+    pre.append(h("span", { class: `diff-line ${kind}` }, line + "\n"));
+  }
+  box.append(pre);
+  if (lines.length > MAX_DIFF_LINES) box.append(h("p", { class: "muted diff-note" }, `Showing the first ${MAX_DIFF_LINES} lines of this diff.`));
+  return box;
 }
 
 // ---------------------------------------------------------------------------
@@ -506,7 +630,7 @@ async function downloadZip(s: Session, btn: HTMLButtonElement) {
     await Promise.all(
       Array.from({ length: 6 }, async () => {
         for (let f = queue.shift(); f; f = queue.shift()) {
-          out[root + f.path] = await s.client.getBlob(f.sha);
+          out[root + f.path] = await s.client.getBlob(f.sha, s.ref);
           btn.textContent = `Zipping ${++done}/${files.length}`;
         }
       }),

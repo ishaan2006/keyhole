@@ -1,8 +1,8 @@
 import DOMPurify from "dompurify";
-import hljs from "highlight.js/lib/common";
 import { marked } from "marked";
 import { h } from "../dom";
 import { imageMime, resolveRepoLink } from "../files";
+import { highlightInto } from "./highlight";
 import type { TreeEntry } from "../github";
 
 /** How a rendered document reaches the repository it came from. */
@@ -47,10 +47,7 @@ export function renderMarkdown(text: string, fromPath: string, ctx: MarkdownCont
   for (const quote of el.querySelectorAll("blockquote")) alertBox(quote);
   for (const c of el.querySelectorAll<HTMLElement>("pre code")) {
     const m = /language-([\w-]+)/.exec(c.className);
-    if (m && hljs.getLanguage(m[1])) {
-      c.innerHTML = hljs.highlight(c.textContent ?? "", { language: m[1], ignoreIllegals: true }).value;
-      c.classList.add("hljs");
-    }
+    if (m) highlightInto(c, m[1]);
   }
   return el;
 }

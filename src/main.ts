@@ -5,6 +5,7 @@ import { parseHash } from "./link";
 import { renderCreate } from "./ui/create";
 import { renderHome } from "./ui/home";
 import { renderServer } from "./ui/server";
+import { renderSnapshot } from "./ui/snapshot";
 import { renderShare, resetViewer } from "./ui/viewer";
 
 const root = document.getElementById("app")!;
@@ -34,7 +35,7 @@ function route() {
   if (r.kind === "share") {
     if (last !== "share") clear(root);
     last = "share";
-    void renderShare(root, r.payload, r.path, r.ref, r.tourNumber);
+    void renderShare(root, r.payload, r.path, r.ref, r.tourNumber, r.view);
     window.scrollTo(0, 0);
     return;
   }
@@ -42,6 +43,7 @@ function route() {
   last = r.kind;
   if (r.kind === "new") renderCreate(root);
   else if (r.kind === "server") renderServer(root);
+  else if (r.kind === "snapshot") renderSnapshot(root);
   else renderHome(root);
   window.scrollTo(0, 0);
 }

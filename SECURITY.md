@@ -29,7 +29,16 @@ A link contains a fine-grained personal access token (PAT). Keyhole guides owner
 
 ## Server links (optional)
 
-With a [Keyhole server](docs/SERVER.md), the token stays on a Cloudflare Worker that the owner deploys, and a link carries only the server URL and a random 128-bit ID. The Worker forwards only five read-only GitHub endpoints for the repository named in the stored link record. It never returns the token, refuses browser requests from origins not in `ALLOWED_ORIGINS`, and treats unknown, revoked and expired IDs the same way. Admin requests need a key of at least 24 characters, compared in constant time. The site's CSP adds only the server URLs configured at build time. A server link still exposes the whole repository it names until it's revoked, and the Worker and its Cloudflare account become part of what you trust.
+With a [Keyhole server](docs/SERVER.md), the token stays on a Cloudflare Worker that the owner deploys, and a link carries only the server URL and a random 128-bit ID. The Worker forwards only six read-only GitHub endpoints for the repository named in the stored link record. A link can be limited to one branch (other refs are refused unless the compare API shows them in that branch's history) and to one folder or file (trees, diffs and history are filtered, and blobs are served only if their SHA appears inside the path in an allowed revision). It never returns the token, refuses browser requests from origins not in `ALLOWED_ORIGINS`, and treats unknown, revoked and expired IDs the same way. Admin requests need a key of at least 24 characters, compared in constant time. The site's CSP adds only the server URLs configured at build time. Without those limits a server link exposes the whole repository it names until it's revoked. The Worker and its Cloudflare account become part of what you trust.
+
+## Snapshot links (optional)
+
+A snapshot link (`z.`) holds no token and needs no server. The owner's browser reads one revision with their token, zips it, encrypts it with a fresh random AES-256-GCM key, and stores the ciphertext in a **secret gist**. The link holds the gist ID and the key, both in the fragment. GitHub stores only ciphertext; the viewer downloads it anonymously and decrypts it in memory.
+
+- **Revoke** by deleting the gist. The owner's token can be deleted as soon as the snapshot is made.
+- **Secret gists are unlisted, not private.** Anyone who learns the gist ID can download the ciphertext, but can't read it without the key in the link.
+- **A snapshot never updates** and has no history: it holds the one revision it was made from (50 MB of files at most).
+- The CSP allows `https://gist.githubusercontent.com`, where GitHub serves large gist files. No token is ever sent there.
 
 ## What Keyhole cannot protect against
 
@@ -39,7 +48,7 @@ With a [Keyhole server](docs/SERVER.md), the token stays on a Cloudflare Worker 
 | Browser history and sync | The full URL, fragment included, is saved in the viewer's history and synced bookmarks. |
 | Weak passphrase | An attacker with the link can try passphrases offline. Use 4+ random words. |
 | Compromised Keyhole host | Whoever controls the site's JavaScript could exfiltrate tokens. Self-host from a fork you control, or pin a reviewed commit. |
-| Branch scoping | Not possible with PATs, and server links don't enforce it yet either. |
+| Branch scoping | Not possible with PATs. Use a server link locked to a branch or folder, or a snapshot. |
 | Org policies | Orgs may block or require approval for fine-grained PATs. That is the org's control, and Keyhole respects it. |
 | Shared rate limit | All viewers of one link share that token's 5,000 requests/hour. ZIP download uses one request per file. |
 

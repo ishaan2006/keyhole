@@ -323,3 +323,24 @@ a.is-file::before { border: 1.5px solid var(--muted); width: 9px; height: 11px; 
 .tour-draft { margin: 12px 0 20px; }
 .tour-draft .tour-editor { margin-bottom: 6px; }
 a + .tour-reader { margin-top: 12px; }
+
+/* History and diffs */
+.page-title { font-size: 1.25rem; margin: 14px 0 10px; }
+.history { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.history li { padding: 10px 14px; border-top: 1px solid var(--line); }
+.history li:first-child { border-top: 0; }
+.history-msg { font-weight: 600; color: var(--ink); }
+.history + div { margin-top: 12px; }
+.commit-view { margin-bottom: 8px; }
+.commit-body { white-space: pre-wrap; background: var(--soft); padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+.diff-stats { margin: 10px 0 0; }
+.add { color: var(--ok); }
+.del { color: var(--err); }
+.diff-file { margin-top: 14px; }
+.diff { margin: 0; padding: 6px 0; overflow: auto; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.diff-line { display: block; padding: 0 14px; white-space: pre; min-width: max-content; }
+.diff-line.add { background: var(--ok-soft); color: var(--ink); }
+.diff-line.del { background: var(--err-soft); color: var(--ink); }
+.diff-line.hunk { background: var(--info-soft); color: var(--info); }
+.diff-note { padding: 10px 14px; margin: 0; }
+.scope-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }

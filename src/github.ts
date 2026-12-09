@@ -28,6 +28,56 @@ export interface CommitInfo {
   date: string;
 }
 
+export interface DiffFile {
+  path: string;
+  previousPath?: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  /** Unified diff text. GitHub leaves it out for binary and very large files. */
+  patch?: string;
+}
+
+export interface CommitDiff extends CommitInfo {
+  /** Full commit message, including the body. */
+  fullMessage: string;
+  parents: string[];
+  additions: number;
+  deletions: number;
+  files: DiffFile[];
+}
+
+/** What the viewer needs from a repository, whether it comes from GitHub, a Keyhole server or a snapshot. */
+export interface RepoReader {
+  readonly owner: string;
+  readonly repo: string;
+  readonly meta: TokenMeta;
+  /** False for a snapshot, which holds one revision only. */
+  readonly hasHistory?: boolean;
+  getRepo(): Promise<RepoInfo>;
+  listBranches(): Promise<string[]>;
+  getTree(ref: string): Promise<{ entries: TreeEntry[]; truncated: boolean }>;
+  getLatestCommit(ref: string): Promise<CommitInfo>;
+  /** `ref` names the revision the blob was found in, so a Keyhole server can check a scoped link. */
+  getBlob(sha: string, ref?: string): Promise<Uint8Array>;
+  listCommits(ref: string, path?: string, page?: number): Promise<CommitInfo[]>;
+  getCommitDiff(sha: string): Promise<CommitDiff>;
+}
+
+interface RawCommit {
+  sha: string;
+  parents?: { sha: string }[];
+  commit: { message: string; author: { name: string; date: string } };
+  stats?: { additions: number; deletions: number };
+  files?: { filename: string; previous_filename?: string; status: string; additions: number; deletions: number; patch?: string }[];
+}
+
+function commitInfo(c: RawCommit): CommitInfo {
+  return { sha: c.sha, message: c.commit.message.split("\n")[0], author: c.commit.author.name, date: c.commit.author.date };
+}
+
+export const COMMITS_PER_PAGE = 30;
+
 export class GitHubError extends Error {
   constructor(
     message: string,
@@ -43,7 +93,7 @@ export interface TokenMeta {
   expiresAt?: number;
 }
 
-export class GitHubClient {
+export class GitHubClient implements RepoReader {
   private blobCache = new Map<string, Promise<Uint8Array>>();
   readonly meta: TokenMeta = {};
 
@@ -136,23 +186,41 @@ export class GitHubClient {
   }
 
   async getLatestCommit(ref: string): Promise<CommitInfo> {
-    const c = await this.request<{
-      sha: string;
-      commit: { message: string; author: { name: string; date: string } };
-    }>(`${this.base}/commits/${encodeURIComponent(ref)}`);
+    return commitInfo(await this.request<RawCommit>(`${this.base}/commits/${encodeURIComponent(ref)}`));
+  }
+
+  async listCommits(ref: string, path = "", page = 1): Promise<CommitInfo[]> {
+    const q = new URLSearchParams({ sha: ref, per_page: String(COMMITS_PER_PAGE), page: String(page) });
+    if (path) q.set("path", path);
+    return (await this.request<RawCommit[]>(`${this.base}/commits?${q}`)).map(commitInfo);
+  }
+
+  async getCommitDiff(sha: string): Promise<CommitDiff> {
+    const c = await this.request<RawCommit>(`${this.base}/commits/${encodeURIComponent(sha)}`);
     return {
-      sha: c.sha,
-      message: c.commit.message.split("\n")[0],
-      author: c.commit.author.name,
-      date: c.commit.author.date,
+      ...commitInfo(c),
+      fullMessage: c.commit.message,
+      parents: (c.parents ?? []).map((p) => p.sha),
+      additions: c.stats?.additions ?? 0,
+      deletions: c.stats?.deletions ?? 0,
+      files: (c.files ?? []).map((f) => ({
+        path: f.filename,
+        previousPath: f.previous_filename,
+        status: f.status,
+        additions: f.additions,
+        deletions: f.deletions,
+        patch: f.patch,
+      })),
     };
   }
 
   /** File bytes by blob SHA. Cached, since blobs are immutable. */
-  getBlob(sha: string): Promise<Uint8Array> {
+  getBlob(sha: string, ref?: string): Promise<Uint8Array> {
     let p = this.blobCache.get(sha);
     if (!p) {
-      p = this.request<{ content: string; encoding: string }>(`${this.base}/git/blobs/${sha}`).then((b) => {
+      // Only a Keyhole server needs the revision; GitHub itself finds blobs by SHA alone.
+      const hint = ref && this.apiBase !== API ? `?ref=${encodeURIComponent(ref)}` : "";
+      p = this.request<{ content: string; encoding: string }>(`${this.base}/git/blobs/${sha}${hint}`).then((b) => {
         if (b.encoding !== "base64") throw new GitHubError("Unexpected blob encoding.", 0, "other");
         const bin = atob(b.content.replace(/\n/g, ""));
         const out = new Uint8Array(bin.length);

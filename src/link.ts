@@ -12,6 +12,7 @@
  *   e.<base64url(ver | salt | iv | ciphertext)> passphrase-encrypted share
  *
  *   k.<base64url(JSON {v, w, i})>             Keyhole server link: server URL + link ID, no token
+ *   z.<base64url(JSON {v, g, k})>             snapshot link: secret gist ID + AES key, no token (see snapshot.ts)
  *
  * The leading letter versions the format so a future server-backed mode
  * (opaque link IDs, see docs/ARCHITECTURE.md) can add a new prefix without
@@ -231,7 +232,13 @@ export type Route =
   | { kind: "home" }
   | { kind: "new" }
   | { kind: "server" }
-  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number };
+  | { kind: "snapshot" }
+  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView };
+
+/** A page inside a share other than a file or folder. */
+export type ShareView = { kind: "history" } | { kind: "commit"; sha: string };
+
+const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** Parse `location.hash` into a route. */
 export function parseHash(hash: string): Route {
@@ -239,21 +246,35 @@ export function parseHash(hash: string): Route {
   if (h === "" || h === "/") return { kind: "home" };
   if (h === "/new") return { kind: "new" };
   if (h === "/server") return { kind: "server" };
-  const selected = /^\/s\/([pek]\.[A-Za-z0-9_-]+)\?tour=([1-9]\d*)$/.exec(h);
-  if (selected) return {kind: "share", payload: selected[1], path: "", tourNumber: Number(selected[2])};
-  const m = /^\/s\/([pek]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
+  if (h === "/snapshot") return { kind: "snapshot" };
+  // Paths are percent-encoded by shareHash, so the first "?" starts the options.
+  const q = h.indexOf("?");
+  const params = new URLSearchParams(q < 0 ? "" : h.slice(q + 1));
+  const m = /^\/s\/([pekz]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(q < 0 ? h : h.slice(0, q));
   if (m) {
-    const segments = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
+    let segments: string[];
+    try {
+      segments = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
+    } catch {
+      segments = [];
+    }
     const ref = segments[0]?.startsWith("@") ? segments.shift()!.slice(1) : undefined;
-    return { kind: "share", payload: m[1], path: segments.join("/"), ref };
+    const route: Route = { kind: "share", payload: m[1], path: segments.join("/"), ref };
+    const tour = params.get("tour");
+    if (tour && /^[1-9]\d*$/.test(tour)) route.tourNumber = Number(tour);
+    const commit = params.get("commit");
+    if (commit && COMMIT_SHA.test(commit)) route.view = { kind: "commit", sha: commit };
+    else if (params.has("history")) route.view = { kind: "history" };
+    return route;
   }
   return { kind: "home" };
 }
 
-export function shareHash(payload: string, path = "", ref?: string): string {
+export function shareHash(payload: string, path = "", ref?: string, view?: ShareView): string {
   const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
   const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
-  return `#/s/${payload}${branch}${p ? "/" + p : ""}`;
+  const suffix = !view ? "" : view.kind === "history" ? "?history" : `?commit=${view.sha}`;
+  return `#/s/${payload}${branch}${p ? "/" + p : ""}${suffix}`;
 }
 
 /** Only fine-grained PATs are accepted: they can be scoped to one repo and read-only. */

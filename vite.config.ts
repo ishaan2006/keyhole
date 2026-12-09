@@ -5,6 +5,7 @@ import { defineConfig, type Plugin } from "vite";
  * Strict Content Security Policy, added to production builds only (Vite's dev
  * server needs inline scripts for hot reload). The important line is
  * connect-src: the page can only ever send the token to api.github.com.
+ * gist.githubusercontent.com serves large snapshot chunks (ciphertext only, read without a token).
  */
 /**
  * Keyhole servers this copy may talk to (docs/SERVER.md), comma-separated.
@@ -25,7 +26,7 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self' blob: data: https:",
-  ["connect-src https://api.github.com", ...new Set(SERVERS.map((s) => new URL(s).origin))].join(" "),
+  ["connect-src https://api.github.com https://gist.githubusercontent.com", ...new Set(SERVERS.map((s) => new URL(s).origin))].join(" "),
   "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",

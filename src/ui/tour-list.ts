@@ -1,5 +1,5 @@
 import { h } from "../dom";
-import type { GitHubClient, TreeEntry } from "../github";
+import type { RepoReader, TreeEntry } from "../github";
 import { isTourPath, type Tour } from "../tour";
 import { openTourFile } from "./tours";
 
@@ -20,7 +20,7 @@ export function tourList(choices: TourChoice[], title = "Choose a tour") {
     h("ul", null, ...choices.map(item)));
 }
 
-export function repoTourList(client: GitHubClient, entries: Iterable<TreeEntry>, href: (path: string) => string, embedded: TourChoice[] = []) {
+export function repoTourList(client: RepoReader, entries: Iterable<TreeEntry>, href: (path: string) => string, embedded: TourChoice[] = [], ref?: string) {
   const files = Array.from(entries).filter(entry => entry.type === "blob" && isTourPath(entry.path));
   if (!files.length && !embedded.length) return undefined;
   const section = tourList(embedded);
@@ -37,7 +37,7 @@ export function repoTourList(client: GitHubClient, entries: Iterable<TreeEntry>,
       const row = h("li", null, h("a", {href: link}, entry.path.split("/").pop()!));
       list.append(row);
       try {
-        const tour = await openTourFile(client, entry);
+        const tour = await openTourFile(client, entry, ref);
         row.replaceWith(item({tour, href: link}));
       } catch {
         row.append(h("p", null, "Tour details unavailable."));

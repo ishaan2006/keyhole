@@ -1,11 +1,11 @@
-import hljs from "highlight.js/lib/common";
 import { languageFor } from "../files";
 import { downloadBytes, formatBytes, h } from "../dom";
-import { GitHubClient, type TreeEntry } from "../github";
+import type { RepoReader, TreeEntry } from "../github";
 import { excerpt, parseTour, readTour, sourceLines, SOURCE_BYTES, TOUR_BYTES, type Tour, type TourStop, VISUAL_BYTES, visualMime } from "../tour";
 import { notice, REPO_URL, spinner } from "./common";
 
 import { tourFigure } from "./tour-visualization";
+import { highlightInto } from "./highlight";
 
 function action(text: string, click: () => void) {
   return h("button", {type: "button", class: "btn btn-sm", onclick: click}, text);
@@ -16,7 +16,7 @@ function errorMessage(error: unknown) {
 }
 
 /** Index each immutable revision once, including when several stops use the same file. */
-export function tourSources(client: GitHubClient) {
+export function tourSources(client: RepoReader) {
   const revisions = new Map<string, Promise<Map<string, TreeEntry>>>();
   async function files(commit: string) {
     let pending = revisions.get(commit);
@@ -32,7 +32,7 @@ export function tourSources(client: GitHubClient) {
     if (!file) throw new Error(`${path} was not found at ${commit.slice(0, 7)}.`);
     const tooLarge = () => new Error(`${path} exceeds the ${formatBytes(limit)} limit.`);
     if ((file.size ?? 0) > limit) throw tooLarge();
-    const bytes = await client.getBlob(file.sha);
+    const bytes = await client.getBlob(file.sha, commit);
     if (bytes.length > limit) throw tooLarge();
     return bytes;
   }
@@ -69,8 +69,7 @@ export function tourReader(tour: Tour, sources: ReturnType<typeof tourSources>, 
     sources.lines(tour.commit, stop).then(lines => {
       const numbers = lines.map((_, n) => String(stop.start + n)).join("\n");
       const code = h("code", null, lines.join("\n"));
-      const lang = languageFor(stop.file);
-      if (lang && hljs.getLanguage(lang)) code.innerHTML = hljs.highlight(code.textContent!, {language: lang, ignoreIllegals: true}).value;
+      highlightInto(code, languageFor(stop.file));
       snippet.replaceChildren(h("div", {class: "code", tabindex: "0", "aria-label": address},
         h("pre", {class: "gutter", "aria-hidden": "true"}, numbers), h("pre", {class: "src"}, code)));
     }, error => snippet.replaceChildren(notice("error", errorMessage(error)), action("Retry", () => show(index))));
@@ -90,7 +89,7 @@ function field(name: string, control: HTMLElement) {
 
 let editorId = 0;
 
-export function tourEditor(client: GitHubClient, defaultCommit: string, initial?: Tour, open = false) {
+export function tourEditor(client: RepoReader, defaultCommit: string, initial?: Tour, open = false) {
   let commit = initial?.commit ?? defaultCommit;
   const sources = tourSources(client);
   const title = input("Tour title", initial?.title);
@@ -245,7 +244,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   return {element: details, readValidated};
 }
 
-export async function openTourFile(client: GitHubClient, entry: TreeEntry) {
+export async function openTourFile(client: RepoReader, entry: TreeEntry, ref?: string) {
   if ((entry.size ?? 0) > TOUR_BYTES) throw new Error(`Tour exceeds ${formatBytes(TOUR_BYTES)}.`);
-  return readTour(await client.getBlob(entry.sha));
+  return readTour(await client.getBlob(entry.sha, ref));
 }

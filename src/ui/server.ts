@@ -8,9 +8,12 @@ interface ServerLink {
   owner: string;
   repo: string;
   ref?: string;
+  lockRef?: boolean;
+  path?: string;
   label?: string;
   createdAt: number;
   expiresAt?: number;
+  views?: number;
 }
 
 class ServerError extends Error {}
@@ -75,6 +78,8 @@ export function renderServer(root: HTMLElement): void {
   const repoInput = h("input", { id: "srv-repo", type: "text", placeholder: "owner/repo", autocomplete: "off", spellcheck: "false" });
   const refInput = h("input", { id: "srv-ref", type: "text", placeholder: "Default branch", autocomplete: "off", spellcheck: "false" });
   const labelInput = h("input", { id: "srv-label", type: "text", maxlength: "120", placeholder: "e.g. For the hiring team" });
+  const pathInput = h("input", { id: "srv-path", type: "text", placeholder: "Whole repository", autocomplete: "off", spellcheck: "false" });
+  const lockInput = h("input", { id: "srv-lock", type: "checkbox" });
   const daysSelect = h("select", { id: "srv-days" },
     ...[7, 30, 90, 366].map((d) => h("option", { value: String(d), selected: d === 30 }, `${d} days`)),
     h("option", { value: "" }, "Never (revoke by hand)"));
@@ -95,6 +100,8 @@ export function renderServer(root: HTMLElement): void {
         repo: parsed.repo,
         ...(refInput.value.trim() ? { ref: refInput.value.trim() } : {}),
         ...(labelInput.value.trim() ? { label: labelInput.value.trim() } : {}),
+        ...(pathInput.value.trim().replace(/^\/+|\/+$/g, "") ? { path: pathInput.value.trim().replace(/^\/+|\/+$/g, "") } : {}),
+        ...(lockInput.checked ? { lockRef: true } : {}),
         ...(daysSelect.value ? { expiresInDays: Number(daysSelect.value) } : {}),
       });
       const url = linkUrl(link.id);
@@ -146,7 +153,14 @@ export function renderServer(root: HTMLElement): void {
     });
     return h("tr", null,
       h("td", null, h("strong", null, link.label ?? `${link.owner}/${link.repo}`),
-        h("div", { class: "muted small" }, `${link.owner}/${link.repo}${link.ref ? ` · ${link.ref}` : ""} · made ${relativeTime(link.createdAt)} · ${link.expiresAt ? `expires ${relativeTime(link.expiresAt)}` : "no expiry"}`)),
+        h("div", { class: "muted small" }, [
+          `${link.owner}/${link.repo}`,
+          link.ref ? (link.lockRef ? `${link.ref} only` : link.ref) : "",
+          link.path ? `only ${link.path}` : "",
+          `made ${relativeTime(link.createdAt)}`,
+          link.expiresAt ? `expires ${relativeTime(link.expiresAt)}` : "no expiry",
+          `${link.views ?? 0} ${link.views === 1 ? "view" : "views"}`,
+        ].filter(Boolean).join(" · "))),
       h("td", { class: "size" }, copyButton(linkUrl(link.id)), " ", revoke),
     );
   }
@@ -179,6 +193,8 @@ export function renderServer(root: HTMLElement): void {
       h("h2", null, h("span", { class: "num" }, "2"), "Create a link"),
       h("div", { class: "grid2" }, field("Repository", repoInput), field("Open on branch (optional)", refInput)),
       h("div", { class: "grid2" }, field("Title for viewers (optional)", labelInput), field("Expires after", daysSelect)),
+      field("Limit to a folder or file (optional)", pathInput, "The server serves nothing outside it: other files, their history and their diffs stay hidden."),
+      h("label", { class: "tour-opt" }, lockInput, " Lock to this branch: viewers can't open other branches, only this one and its history"),
       h("div", { class: "actions" }, createBtn), createOut,
     ),
     h("section", { class: "step" },

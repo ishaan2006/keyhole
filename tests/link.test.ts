@@ -148,3 +148,17 @@ describe("server links", () => {
     expect(() => encodeServerShare({ server: "http://evil.com", id })).toThrow();
   });
 });
+
+describe("history and commit routes", () => {
+  it("parses ?history and ?commit, and builds them back", () => {
+    const sha = "f".repeat(40);
+    expect(parseHash("#/s/p.abc/@main/src?history")).toMatchObject({ kind: "share", path: "src", ref: "main", view: { kind: "history" } });
+    expect(parseHash(`#/s/p.abc/@main?commit=${sha}`)).toMatchObject({ view: { kind: "commit", sha } });
+    expect(parseHash("#/s/p.abc?commit=nothex")).not.toHaveProperty("view");
+    expect(parseHash("#/s/p.abc/a%3Fb.txt")).toMatchObject({ path: "a?b.txt" });
+    expect(shareHash("p.abc", "src", "main", { kind: "history" })).toBe("#/s/p.abc/@main/src?history");
+    expect(parseHash(shareHash("p.abc", "", "main", { kind: "commit", sha }))).toMatchObject({ view: { kind: "commit", sha } });
+    expect(parseHash("#/s/z.abc")).toMatchObject({ kind: "share", payload: "z.abc" });
+    expect(parseHash("#/snapshot")).toEqual({ kind: "snapshot" });
+  });
+});
