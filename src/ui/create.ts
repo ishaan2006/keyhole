@@ -19,7 +19,7 @@ export function renderCreate(root: HTMLElement): void {
   const repoInput = h("input", {
     id: "repo",
     type: "text",
-    placeholder: "owner/repo or https://github.com/owner/repo",
+    placeholder: "owner/repo",
     autocomplete: "off",
     spellcheck: "false",
     required: true,
