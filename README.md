@@ -6,7 +6,7 @@
 
 ### “Anyone with the link can view” for private GitHub repos.
 
-Read-only, expiring and revocable. No server, no database, and no GitHub account needed to view.
+Read-only, expiring and revocable. No server needed, no database, and no GitHub account needed to view.
 
 [![Test and deploy](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e0a243)](LICENSE)
@@ -93,6 +93,18 @@ By default there is no Keyhole server. The link itself carries the credential, i
 3. **Share it.** The viewer's browser talks straight to `api.github.com`, so the static host never sees the token.
 4. **Revoke whenever you like.** Delete the token on GitHub.
 
+### Three kinds of link
+
+| | Token link (default) | [Server link](docs/SERVER.md) | Snapshot link |
+|---|---|---|---|
+| What the link holds | A read-only token, optionally passphrase-encrypted | A server URL and a random ID | A gist ID and an encryption key |
+| Viewers see | The live repo, every branch and its history | The live repo, optionally only one branch or folder | One frozen revision, no history |
+| Revoke | Delete the token (ends every link made from it) | Each link on its own | Delete the gist |
+| Something to run | Nothing | A free Cloudflare Worker of your own | Nothing |
+| Make one at | [`#/new`](https://ishaan2006.github.io/keyhole/#/new) | `#/server` on your own copy | [`#/snapshot`](https://ishaan2006.github.io/keyhole/#/snapshot) |
+
+Server links work with a **GitHub App**, so the server itself only ever holds tokens that last an hour and reach one repository each.
+
 ## Security, built in
 
 Keyhole hands a credential to whoever holds the link, so the security model is the product. Every claim below is enforced in code.
@@ -117,7 +129,7 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 ## Under the hood
 
 - **Zero backend by default.** Strict TypeScript compiles to static files that any web server can host. The optional [Keyhole server](docs/SERVER.md) is a single dependency-free Cloudflare Worker.
-- **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`) and about 106 kB gzipped.
+- **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`). The first load is about 70 kB gzipped; the syntax highlighter (about 52 kB) loads when the first code file opens.
 - **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
 - **A versioned link format.** `p.` (plain), `e.` (passphrase), `k.` (server) and `z.` (snapshot) links share one router, so new modes never break old links.
 - **Tested.** 103 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation and the server's access, scoping and rate-limit rules, and the GitHub App signing. 30 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
@@ -129,7 +141,8 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 67 unit tests
+npm test           # 103 unit tests
+npm run test:e2e   # 30 browser tests (uses your installed Google Chrome)
 npm run build      # static site in dist/
 ```
 
@@ -142,6 +155,8 @@ Keyhole is designed to run **from your own account**, so your tokens only ever r
 3. **Push to `main`.** The workflow tests, builds and deploys to `https://<you>.github.io/<repo>/`.
 
 Any static host works (Cloudflare Pages, Netlify, your own server). Set `KEYHOLE_BASE` to the path it's served from.
+
+Token links and snapshot links work right away. For server links, deploy the Worker and set one repository variable: see [docs/SERVER.md](docs/SERVER.md) (about 15 minutes).
 
 ## Write a guided tour
 
@@ -169,6 +184,8 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 
 ## Roadmap
 
+Done:
+
 - [x] Optional **[Keyhole server](docs/SERVER.md)** (Cloudflare Worker): the token stays off the link, with per-link expiry and revocation
 - [x] Server links limited to one branch, and view counts
 - [x] Encrypted snapshot links: no server and no token, stored as a secret Gist
@@ -177,7 +194,13 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 - [x] Lazy-load the syntax highlighter for a faster first load
 - [x] A GitHub App instead of a personal token on the server: one-hour, one-repository, read-only credentials
 
-Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Ideas for next:
+
+- [ ] Keyboard navigation in the file tree
+- [ ] Line links (`#L12-L24`) in the file view
+- [ ] Snapshot links scoped to one folder
+
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Have an idea? [Open an issue](https://github.com/ishaan2006/keyhole/issues).
 
 ## Contributing
 

@@ -31,14 +31,14 @@ function newAppUrl(): string {
   return `https://github.com/settings/apps/new?${q}`;
 }
 
-/** Owner page for a Keyhole server: links hold only an ID, and the token stays on the server. */
+/** Owner page for a Keyhole server: links hold only an ID, and the GitHub credential stays on the server. */
 export function renderServer(root: HTMLElement): void {
   document.title = "Share through your server · Keyhole";
   const docs = h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md`, target: "_blank", rel: "noopener noreferrer" }, "set up a Keyhole server");
 
   const main = h("main", { class: "page create" },
     h("h1", null, "Share without the token in the link"),
-    h("p", { class: "lede" }, "Your Keyhole server keeps the GitHub token. Each link carries only a random ID, so viewers never see the token, and you can revoke one link without breaking the others."),
+    h("p", { class: "lede" }, "Your Keyhole server keeps the GitHub credential. Each link carries only a random ID, so viewers never see a token, and you can revoke one link without breaking the others."),
   );
   root.append(h("header", { class: "topbar" }, brand()), main);
 
@@ -193,7 +193,7 @@ export function renderServer(root: HTMLElement): void {
       // Older servers don't have /admin/status; treat that as a personal token.
       const { auth } = await api<{ auth: "app" | "token" | "none" }>("GET", "/admin/status").catch(() => ({ auth: "token" as const }));
       const guide = h("span", null,
-        h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md#use-a-github-app-recommended`, target: "_blank", rel: "noopener noreferrer" }, "switch to a GitHub App"),
+        h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md#switch-from-a-personal-token-to-a-github-app`, target: "_blank", rel: "noopener noreferrer" }, "switch to a GitHub App"),
         " (", h("a", { href: newAppUrl(), target: "_blank", rel: "noopener noreferrer" }, "create one"), ")");
       connectOut.replaceChildren(
         notice("ok", `Connected to ${new URL(server).host}.`),

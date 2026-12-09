@@ -2,9 +2,11 @@
 
 Keyhole makes a private repo readable by **anyone who holds the link**. That is the feature. This document is about doing it with as little extra risk as possible, and being clear about what it can't protect.
 
-## What a link grants
+Keyhole has three kinds of link. This page covers the default **token link** first, then [server links](#server-links-optional) and [snapshot links](#snapshot-links-optional), which keep the token out of the link.
 
-A link contains a fine-grained personal access token (PAT). Keyhole guides owners to create it with:
+## What a token link grants
+
+A token link (`p.`, or `e.` with a passphrase) contains a fine-grained personal access token (PAT). Keyhole guides owners to create it with:
 
 | Setting | Value | Why |
 |---|---|---|
@@ -21,7 +23,7 @@ A link contains a fine-grained personal access token (PAT). Keyhole guides owner
 - **Fine-grained tokens only.** Classic tokens (`ghp_…`) are rejected at link creation because they usually reach every repo the owner can access.
 - **Over-broad token warning.** On creation, Keyhole asks GitHub which other private repos the token can see and warns if there are any.
 - **Fragment-only transport.** The token lives after `#` in the URL. Browsers do not send the fragment in HTTP requests or in the `Referer` header, so the static host never receives it. `<meta name="referrer" content="no-referrer">` is set as well.
-- **Network allowlist.** Production builds ship a Content Security Policy with `connect-src https://api.github.com`, `script-src 'self'` (no inline or eval) and `default-src 'none'`. Even if an attacker got HTML into the page, the browser would refuse to send data elsewhere with `fetch`.
+- **Network allowlist.** Production builds ship a Content Security Policy with `default-src 'none'`, `script-src 'self'` (no inline or eval), and `connect-src` limited to `https://api.github.com`, `https://gist.githubusercontent.com` (snapshot downloads) and the Keyhole server URLs set at build time. Even if an attacker got HTML into the page, the browser would refuse to send data elsewhere with `fetch`.
 - **Sanitized rendering.** Markdown is rendered with `marked` and sanitized with DOMPurify. SVGs are shown through `<img>`, which never runs their scripts.
 - **No outside requests without consent.** Every attribute that would fetch something (`src`, `srcset`, `poster`, SVG `href`) is set aside during sanitizing, before the HTML reaches the page. Repository images load through the API; images from other websites load only after the viewer clicks **Show images**, because loading them reveals the viewer's IP address to those sites. GitHub hides it with an image proxy, which a static site can't offer. The choice lasts until the tab closes.
 - **Tour visualizations.** Images render as images. Self-contained HTML runs on reader request in a sandboxed iframe with scripts enabled and an opaque origin. A separate static bridge passes only the selected HTML, with referrers suppressed. Its CSP blocks network fetches and external scripts. The main application retains its own script policy.
@@ -49,13 +51,16 @@ A snapshot link (`z.`) holds no token and needs no server. The owner's browser r
 | Browser history and sync | The full URL, fragment included, is saved in the viewer's history and synced bookmarks. |
 | Weak passphrase | An attacker with the link can try passphrases offline. Use 4+ random words. |
 | Compromised Keyhole host | Whoever controls the site's JavaScript could exfiltrate tokens. Self-host from a fork you control, or pin a reviewed commit. |
+| Compromised Keyhole server | Whoever controls your Worker or its Cloudflare account can read every repository its credential reaches. With a GitHub App, delete the App's private key or suspend the installation to cut it off at once. |
 | Branch scoping | Not possible with PATs. Use a server link locked to a branch or folder, or a snapshot. |
 | Org policies | Orgs may block or require approval for fine-grained PATs. That is the org's control, and Keyhole respects it. |
 | Shared rate limit | All viewers of one link share that token's 5,000 requests/hour. ZIP download and search use one request per file (cached afterwards). Server links limit each link's share. |
 
 ## Revoking
 
-Delete the token at <https://github.com/settings/personal-access-tokens>. Every link built from it fails immediately with "expired or been revoked". To revoke one audience but not another, give each audience its own token.
+- **Token link:** delete the token at <https://github.com/settings/personal-access-tokens>. Every link built from it fails immediately with "expired or been revoked". To revoke one audience but not another, give each audience its own token.
+- **Server link:** choose **Revoke** next to it on `#/server`. Other links keep working. To stop every link at once, delete the App's private key (or the server's token) on GitHub.
+- **Snapshot link:** delete the gist at <https://gist.github.com>. The page then says the snapshot was deleted by its owner.
 
 ## Reporting a vulnerability
 

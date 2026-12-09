@@ -1,7 +1,7 @@
 {
   "name": "keyhole",
   "version": "0.1.0",
-  "description": "Share a private GitHub repo with anyone who has the link. Read-only, expiring, revocable, no server.",
+  "description": "Share a private GitHub repo with anyone who has the link. Read-only, expiring, revocable, no server needed.",
   "type": "module",
   "license": "MIT",
   "author": "Ishaan Dixit",
