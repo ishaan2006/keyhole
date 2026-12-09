@@ -83,24 +83,7 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 
 There is no Keyhole server. The link itself carries the credential, in the one part of a URL that browsers never send anywhere.
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Owner
-    participant GH as GitHub
-    participant Link as Share link
-    actor Viewer
-    participant Host as Static host
-    Owner->>GH: Create a fine-grained token<br/>(one repo, read-only, expires)
-    Owner->>Link: Keyhole puts the token after the #<br/>(optionally encrypted with a passphrase)
-    Link->>Viewer: Sent by email, chat, a résumé…
-    Viewer->>Host: Load Keyhole's static files
-    Note over Host: Never receives the #fragment
-    Viewer->>GH: Browser calls api.github.com directly
-    GH-->>Viewer: Tree, files, README
-    Owner->>GH: Delete the token
-    GH--xViewer: Every link made from it stops working
-```
+<p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"></p>
 
 1. **Make a token.** Keyhole prefills GitHub's form. You only pick the repo.
 2. **Get a link.** The token goes into the URL `#fragment`, which browsers leave out of HTTP requests and `Referer` headers.

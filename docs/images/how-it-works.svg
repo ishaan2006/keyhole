@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 440" width="940" height="440" role="img" aria-labelledby="t d">
+  <title id="t">How a Keyhole link works</title>
+  <desc id="d">The owner creates a read-only token on GitHub and shares a link with the token after the hash. The viewer's browser loads Keyhole from a static host, which never receives the fragment, then reads the repository directly from the GitHub API. Deleting the token stops every link.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0a243"/></marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8fbbe8"/></marker>
+  </defs>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #ece8dd; }
+    .h { font-size: 15px; font-weight: 600; text-anchor: middle; }
+    .s { font-size: 12px; fill: #a39e90; text-anchor: middle; }
+    .m { font-size: 13.5px; }
+    .n { font-size: 12px; font-weight: 700; fill: #1a1408; text-anchor: middle; }
+    .life { stroke: #4a473c; stroke-width: 1.5; stroke-dasharray: 4 5; }
+    .box { fill: #24221c; stroke: #4a473c; stroke-width: 1.5; }
+    .arrow { stroke: #e0a243; stroke-width: 2; fill: none; marker-end: url(#a); }
+    .back { stroke: #8fbbe8; stroke-width: 2; fill: none; stroke-dasharray: 6 4; marker-end: url(#g); }
+  </style>
+  <rect width="940" height="440" rx="14" fill="#15140f"/>
+
+  <!-- participants -->
+  <g>
+    <rect class="box" x="40" y="22" width="150" height="50" rx="10"/><text class="h" x="115" y="45">Owner</text><text class="s" x="115" y="62">you</text>
+    <rect class="box" x="290" y="22" width="170" height="50" rx="10"/><text class="h" x="375" y="45">Viewer's browser</text><text class="s" x="375" y="62">no GitHub account</text>
+    <rect class="box" x="540" y="22" width="150" height="50" rx="10"/><text class="h" x="615" y="45">Static host</text><text class="s" x="615" y="62">e.g. GitHub Pages</text>
+    <rect class="box" x="760" y="22" width="150" height="50" rx="10"/><text class="h" x="835" y="45">GitHub API</text><text class="s" x="835" y="62">api.github.com</text>
+  </g>
+  <line class="life" x1="115" y1="72" x2="115" y2="420"/>
+  <line class="life" x1="375" y1="72" x2="375" y2="420"/>
+  <line class="life" x1="615" y1="72" x2="615" y2="420"/>
+  <line class="life" x1="835" y1="72" x2="835" y2="420"/>
+
+  <!-- 1 -->
+  <circle cx="135" cy="104" r="10" fill="#e0a243"/><text class="n" x="135" y="108">1</text>
+  <text class="m" x="152" y="108">Create a read-only token for one repo, with an expiry</text>
+  <path class="arrow" d="M115 118H829"/>
+
+  <!-- 2 -->
+  <circle cx="135" cy="152" r="10" fill="#e0a243"/><text class="n" x="135" y="156">2</text>
+  <text class="m" x="152" y="148">Share the link</text>
+  <text class="s" x="152" y="166" style="text-anchor:start">token after the #, optional passphrase</text>
+  <path class="arrow" d="M115 176H369"/>
+
+  <!-- 3 -->
+  <circle cx="395" cy="210" r="10" fill="#e0a243"/><text class="n" x="395" y="214">3</text>
+  <text class="m" x="412" y="214">Load Keyhole's static files</text>
+  <path class="arrow" d="M375 226H609"/>
+  <rect x="440" y="236" width="166" height="24" rx="6" fill="#33280f" stroke="#e0a243" stroke-width="1"/>
+  <text class="s" x="523" y="252" style="fill:#e0a243">never sees the #fragment</text>
+
+  <!-- 4 -->
+  <circle cx="395" cy="290" r="10" fill="#e0a243"/><text class="n" x="395" y="294">4</text>
+  <text class="m" x="412" y="294">Read the repo directly, using the token</text>
+  <path class="arrow" d="M375 306H829"/>
+  <path class="back" d="M835 334H381"/>
+  <text class="s" x="605" y="352">tree, files, README</text>
+
+  <!-- 5 -->
+  <circle cx="135" cy="386" r="10" fill="#ff8a80"/><text class="n" x="135" y="390">5</text>
+  <text class="m" x="152" y="390">Delete the token: every link made from it stops working</text>
+  <path d="M115 404H829" stroke="#ff8a80" stroke-width="2" fill="none"/>
+  <path d="M818 396l14 14M832 396l-14 14" stroke="#ff8a80" stroke-width="2.5"/>
+</svg>

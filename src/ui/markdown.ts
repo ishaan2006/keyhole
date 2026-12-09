@@ -44,6 +44,7 @@ export function renderMarkdown(text: string, fromPath: string, ctx: MarkdownCont
       () => {},
     );
   }
+  for (const quote of el.querySelectorAll("blockquote")) alertBox(quote);
   for (const c of el.querySelectorAll<HTMLElement>("pre code")) {
     const m = /language-([\w-]+)/.exec(c.className);
     if (m && hljs.getLanguage(m[1])) {
@@ -52,4 +53,20 @@ export function renderMarkdown(text: string, fromPath: string, ctx: MarkdownCont
     }
   }
   return el;
+}
+
+const ALERTS: Record<string, string> = { note: "Note", tip: "Tip", important: "Important", warning: "Warning", caution: "Caution" };
+
+/** GitHub's `> [!NOTE]` syntax: turn a matching blockquote into a labelled callout. Runs after sanitizing and edits text only. */
+function alertBox(quote: HTMLQuoteElement) {
+  const first = quote.firstElementChild;
+  const text = first?.tagName === "P" ? first.firstChild : null;
+  if (!first || !text || text.nodeType !== Node.TEXT_NODE) return;
+  const m = /^\s*\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n)?/i.exec(text.textContent ?? "");
+  if (!m) return;
+  const kind = m[1].toLowerCase();
+  text.textContent = (text.textContent ?? "").slice(m[0].length);
+  if (!first.textContent?.trim() && !first.querySelector("img")) first.remove();
+  quote.classList.add("markdown-alert", `markdown-alert-${kind}`);
+  quote.prepend(h("p", { class: "markdown-alert-title" }, ALERTS[kind]));
 }

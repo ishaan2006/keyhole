@@ -261,6 +261,14 @@ a.is-file::before { border: 1.5px solid var(--muted); width: 9px; height: 11px; 
 .markdown pre { background: var(--soft); padding: 12px 14px; border-radius: 8px; overflow: auto; font-size: 13px; }
 .markdown pre code { background: none; padding: 0; }
 .markdown blockquote { margin: 0; padding: 0 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.markdown .markdown-alert { --alert: var(--info); border-left-color: var(--alert); color: var(--ink); padding: 8px 16px; margin: 16px 0; }
+.markdown .markdown-alert > :first-child { margin-top: 0; }
+.markdown .markdown-alert > :last-child { margin-bottom: 0; }
+.markdown .markdown-alert-title { color: var(--alert); font-weight: 600; margin-bottom: 4px; }
+.markdown .markdown-alert-tip { --alert: var(--ok); }
+.markdown .markdown-alert-important { --alert: #a371f7; }
+.markdown .markdown-alert-warning { --alert: var(--warn); }
+.markdown .markdown-alert-caution { --alert: var(--err); }
 .markdown table { border-collapse: collapse; display: block; overflow: auto; }
 .markdown th, .markdown td { border: 1px solid var(--line); padding: 6px 12px; }
 .markdown hr { border: 0; border-top: 1px solid var(--line); }
