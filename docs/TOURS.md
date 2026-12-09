@@ -10,9 +10,32 @@ In **Create a share link**, check your repository token, choose the branch and s
 
 You can also import an agent’s JSON or download your draft to continue later. Downloads contain the tour title, commit and stops. Keep credentials out of titles and notes. Draft edits live in the tab until you download them or create a link.
 
+## Attach a visualization
+
+Commit your image or standalone HTML file alongside the code. In a stop, select **Attach a visualization**, choose the file, and describe what it shows. Add a caption if readers need more context. **Preview tour** displays images immediately. Readers choose **Run visualization** to start an interactive HTML file and **Stop visualization** to close it.
+
+Agents can add the same optional object to a stop. For example, given an author-supplied file:
+
+```json
+{
+  "title": "Schedule queued jobs",
+  "file": "src/queue.ts",
+  "start": 12,
+  "end": 18,
+  "note": "A waiting job starts when a worker becomes available.",
+  "visualization": {
+    "file": "docs/queue-timeline.html",
+    "alt": "Arrival and completion times for jobs on two workers",
+    "caption": "Move the concurrency slider to see which jobs wait."
+  }
+}
+```
+
+Use SVG, PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, or self-contained UTF-8 HTML, up to 10 MiB per file. Bundle JavaScript, styles, fonts and data in the HTML. The sandbox supports inline scripts and embedded assets. External libraries, API calls and repository-relative dependencies must be bundled before sharing. Files are read from the tour’s pinned commit using the same access as the source code.
+
 ## Give this to your coding agent
 
-> Write a Keyhole guided tour for a new contributor. Follow one real request from entry point to visible result. Read the files at a full commit SHA and choose three to five short, meaningful excerpts. Give each stop a descriptive title and explain what decision the code makes, why it matters, and how it leads to the next stop. Use exact repository-relative paths and inclusive, 1-based line numbers. Check every excerpt against the pinned revision. Save version 1 JSON under .keyhole/tours/ and validate it with Keyhole’s tour checker. Return the file and validation result.
+> Write a Keyhole guided tour for a new contributor. Follow one real request from entry point to visible result. Read the files at a full commit SHA and choose three to five short, meaningful excerpts. Give each stop a descriptive title and explain what decision the code makes, why it matters, and how it leads to the next stop. Use exact repository-relative paths and inclusive, 1-based line numbers. When the author supplies a visualization, reference its existing file and add a description. Check every excerpt and asset path against the pinned revision. Save version 1 JSON under .keyhole/tours/ and validate it with Keyhole’s tour checker. Return the file and validation result.
 
 A manifest needs no credentials. An editor or coding agent can use the published schema with the optional JSON property `"$schema": "https://ishaan2006.github.io/keyhole/tour.schema.json"`. Source text stays in Git. Example notes live in the sample manifest above.
 

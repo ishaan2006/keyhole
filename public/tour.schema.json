@@ -16,6 +16,14 @@
           "file": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "Exact repository-relative path at the pinned commit"},
           "start": {"type": "integer", "minimum": 1},
           "end": {"type": "integer", "minimum": 1, "description": "Inclusive and greater than or equal to start"},
+          "visualization": {
+            "type": "object", "required": ["file", "alt"],
+            "properties": {
+              "file": {"type": "string", "minLength": 1, "maxLength": 1024, "description": "Repository-relative image or self-contained HTML file at the tour commit (up to 10 MiB)"},
+              "alt": {"type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S"},
+              "caption": {"type": "string", "minLength": 1, "maxLength": 1000, "pattern": "\\S"}
+            }
+          },
           "note": {"type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S"}
         }
       }

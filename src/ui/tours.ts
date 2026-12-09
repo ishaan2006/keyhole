@@ -2,8 +2,10 @@ import hljs from "highlight.js/lib/common";
 import { languageFor } from "../files";
 import { downloadBytes, formatBytes, h } from "../dom";
 import { GitHubClient, type TreeEntry } from "../github";
-import { excerpt, parseTour, readTour, sourceLines, SOURCE_BYTES, TOUR_BYTES, type Tour, type TourStop } from "../tour";
+import { excerpt, parseTour, readTour, sourceLines, SOURCE_BYTES, TOUR_BYTES, type Tour, type TourStop, VISUAL_BYTES, visualMime } from "../tour";
 import { notice, spinner } from "./common";
+
+import { tourFigure } from "./tour-visualization";
 
 function action(text: string, click: () => void) {
   return h("button", {type: "button", class: "btn btn-sm", onclick: click}, text);
@@ -25,16 +27,21 @@ export function tourSources(client: GitHubClient) {
     }
     return pending;
   }
-  async function source(commit: string, path: string) {
+  async function loadBlob(commit: string, path: string, limit: number) {
     const file = (await files(commit)).get(path);
     if (!file) throw new Error(`${path} was not found at ${commit.slice(0, 7)}.`);
-    if ((file.size ?? 0) > SOURCE_BYTES) throw new Error(`${file.path} exceeds the 1 MiB source limit.`);
-    return client.getBlob(file.sha);
+    const tooLarge = () => new Error(`${path} exceeds the ${formatBytes(limit)} limit.`);
+    if ((file.size ?? 0) > limit) throw tooLarge();
+    const bytes = await client.getBlob(file.sha);
+    if (bytes.length > limit) throw tooLarge();
+    return bytes;
   }
+  const source = (commit: string, path: string) => loadBlob(commit, path, SOURCE_BYTES);
+  const visual = (commit: string, path: string) => loadBlob(commit, path, VISUAL_BYTES);
   async function lines(commit: string, stop: TourStop) {
     return excerpt(await source(commit, stop.file), stop);
   }
-  return {files, lines, source};
+  return {files, lines, source, visual};
 }
 
 export function tourReader(tour: Tour, sources: ReturnType<typeof tourSources>, fileLink?: (stop: TourStop) => string) {
@@ -54,8 +61,11 @@ export function tourReader(tour: Tour, sources: ReturnType<typeof tourSources>, 
     const stop = tour.stops[i];
     const address = `${stop.file} · lines ${stop.start}–${stop.end}`;
     const snippet = h("div", {class: "tour-snippet"}, spinner("Loading lines"));
-    content.replaceChildren(h("h3", null, stop.title), h("p", {class: "tour-note"}, stop.note),
-      h("div", {class: "tour-location"}, fileLink ? h("a", {href: fileLink(stop)}, address) : address, h("code", null, tour.commit.slice(0, 7))), snippet);
+    content.replaceChildren(h("h3", null, stop.title), h("p", {class: "tour-note"}, stop.note));
+    const visual = stop.visualization;
+    if (visual) content.append(tourFigure(visual, () => sources.visual(tour.commit, visual.file)));
+    content.append(h("div", {class: "tour-location"}, fileLink ? h("a", {href: fileLink(stop)}, address) : address,
+      h("code", null, tour.commit.slice(0, 7))), snippet);
     sources.lines(tour.commit, stop).then(lines => {
       const numbers = lines.map((_, n) => String(stop.start + n)).join("\n");
       const code = h("code", null, lines.join("\n"));
@@ -85,14 +95,19 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   const rows = h("div", {class: "tour-rows"});
   const status = h("div", {"aria-live": "polite"});
   const fileList = h("datalist", {id: "tour-file-options"});
+  const visualList = h("datalist", {id: "tour-visual-options"});
   const revision = h("code");
   const details = h("details", {class: "tour-editor", open});
   function updateRevision() {
     const requested = commit;
     revision.textContent = commit.slice(0, 7);
     fileList.replaceChildren();
+    visualList.replaceChildren();
     sources.files(commit).then(files => {
-      if (requested === commit) fileList.replaceChildren(...Array.from(files.keys()).slice(0, 4000).map(path => h("option", {value: path})));
+      if (requested !== commit) return;
+      const paths = Array.from(files.keys());
+      fileList.replaceChildren(...paths.slice(0, 4000).map(path => h("option", {value: path})));
+      visualList.replaceChildren(...paths.filter(path => visualMime(path)).slice(0, 4000).map(path => h("option", {value: path})));
     }, error => { if (requested === commit) status.replaceChildren(notice("error", errorMessage(error))); });
   }
   function add(stop?: TourStop) {
@@ -144,13 +159,24 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
       } catch (error) { if (request === selectionRequest) picker.replaceChildren(notice("error", errorMessage(error))); }
     });
     const note = h("textarea", {rows: 3, "aria-label": "Note"}, stop?.note);
+    const attach = h("input", {type: "checkbox", checked: Boolean(stop?.visualization)});
+    const visualFile = input("Visualization file", stop?.visualization?.file);
+    visualFile.setAttribute("list", visualList.id);
+    const alt = input("Visualization description", stop?.visualization?.alt);
+    const caption = input("Caption (optional)", stop?.visualization?.caption);
+    const visualFields = h("div", {hidden: !attach.checked}, field("Visualization file", visualFile),
+      h("small", {class: "muted"}, "Choose an image or self-contained HTML file at this revision, up to 10 MiB."),
+      field("Visualization description", alt), field("Caption (optional)", caption));
+    attach.onchange = () => { visualFields.hidden = !attach.checked; if (attach.checked) visualFile.focus(); };
     const row = h("fieldset", null, h("legend"), field("Stop title", title), field("File path", file), choose, picker,
-      h("div", {class: "grid2"}, field("First line", start), field("Last line", end)), field("Note", note));
+      h("div", {class: "grid2"}, field("First line", start), field("Last line", end)), field("Note", note),
+      h("label", null, attach, " Attach a visualization"), visualFields);
     const up = action("Move up", () => { if (row.previousElementSibling) rows.insertBefore(row, row.previousElementSibling); refresh(); });
     const down = action("Move down", () => { if (row.nextElementSibling) rows.insertBefore(row.nextElementSibling, row); refresh(); });
     row.append(h("div", {class: "actions stop-actions"}, up, down, action("Remove", () => { row.remove(); refresh(); })));
     rows.append(row);
-    values.set(row, () => ({title: title.value, file: file.value, start: start.valueAsNumber, end: end.valueAsNumber, note: note.value}));
+    values.set(row, () => ({title: title.value, file: file.value, start: start.valueAsNumber, end: end.valueAsNumber, note: note.value,
+      ...(attach.checked ? {visualization: {file: visualFile.value, alt: alt.value, ...(caption.value.trim() ? {caption: caption.value} : {})}} : {})}));
     refresh();
   }
   const values = new WeakMap<Element, () => TourStop>();
@@ -180,7 +206,10 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   };
   async function readValidated() {
     const tour = parseTour({version: 1, title: title.value, commit, stops: Array.from(rows.children, row => values.get(row)!())});
-    for (const stop of tour.stops) await sources.lines(tour.commit, stop);
+    for (const stop of tour.stops) {
+      await sources.lines(tour.commit, stop);
+      if (stop.visualization) await sources.visual(tour.commit, stop.visualization.file);
+    }
     return tour;
   }
   async function finish(download: boolean) {
@@ -200,7 +229,7 @@ export function tourEditor(client: GitHubClient, defaultCommit: string, initial?
   details.append(h("summary", null, initial ? "Edit this tour" : "Create a guided tour"),
     h("p", null, "Choose the lines a reader should see and explain what happens there. Source revision ", revision, "."),
     h("p", {class: "small"}, h("a", {href: "https://github.com/ishaan2006/keyhole/blob/main/docs/TOURS.md", target: "_blank", rel: "noreferrer"}, "Authoring tours with an agent")),
-    field("Import tour JSON", importFile), field("Tour title", title), fileList, rows,
+    field("Import tour JSON", importFile), field("Tour title", title), fileList, visualList, rows,
     h("div", {class: "actions"}, action("Add stop", () => add()), action("Preview tour", () => finish(false)), action("Download tour JSON", () => finish(true))), status);
   details.addEventListener("input", event => {
     if (!status.contains(event.target as Node)) status.replaceChildren();

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { readTour, excerpt, SOURCE_BYTES } from "../src/tour.ts";
+import { readTour, excerpt, SOURCE_BYTES, VISUAL_BYTES } from "../src/tour.ts";
 
 try {
   const [manifest, repo = "."] = process.argv.slice(2);
@@ -13,6 +13,11 @@ try {
       const object = tour.commit + ":" + stop.file;
       if (Number(git("cat-file", "-s", object)) > SOURCE_BYTES) throw new Error("File exceeds the source size limit.");
       excerpt(git("cat-file", "blob", object), stop);
+      if (stop.visualization) {
+        const visual = tour.commit + ":" + stop.visualization.file;
+        if (git("cat-file", "-t", visual).toString().trim() !== "blob") throw new Error(`${stop.visualization.file} must be a file.`);
+        if (Number(git("cat-file", "-s", visual)) > VISUAL_BYTES) throw new Error(`${stop.visualization.file} exceeds 10 MiB.`);
+      }
     } catch (error) {
       throw new Error(`Stop ${i + 1} (${stop.file}): ${error.message}`);
     }

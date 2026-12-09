@@ -24,7 +24,8 @@ export function extOf(path: string): string {
 }
 
 export function imageMime(path: string): string | undefined {
-  return IMAGE_TYPES[extOf(path)];
+  const extension = extOf(path);
+  return Object.hasOwn(IMAGE_TYPES, extension) ? IMAGE_TYPES[extension] : undefined;
 }
 
 export function isMarkdown(path: string): boolean {

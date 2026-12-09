@@ -301,3 +301,8 @@ a.is-file::before { border: 1.5px solid var(--muted); width: 9px; height: 11px; 
 .line-picker button[aria-pressed="true"] { background: var(--accent-soft); }
 .line-picker code { white-space: pre; }
 .line-number { min-width: 4ch; text-align: right; color: var(--muted); }
+.tour-figure { margin: 16px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.tour-figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.tour-figure iframe { display: block; width: 100%; height: clamp(280px, 55vh, 640px); margin-bottom: 8px; border: 0; background: white; }
+.tour-figure figcaption { margin-top: 8px; color: var(--muted); font-size: 14px; }
+.visual-description { margin: 0 0 8px; }

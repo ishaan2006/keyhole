@@ -23,6 +23,7 @@ A link contains a fine-grained personal access token (PAT). Keyhole guides owner
 - **Fragment-only transport.** The token lives after `#` in the URL. Browsers do not send the fragment in HTTP requests or in the `Referer` header, so the static host never receives it. `<meta name="referrer" content="no-referrer">` is set as well.
 - **Network allowlist.** Production builds ship a Content Security Policy with `connect-src https://api.github.com`, `script-src 'self'` (no inline or eval) and `default-src 'none'`. Even if an attacker got HTML into the page, the browser would refuse to send data elsewhere with `fetch`.
 - **Sanitized rendering.** Markdown is rendered with `marked` and sanitized with DOMPurify. SVGs are shown through `<img>`, which never runs their scripts.
+- **Tour visualizations.** Images render as images. Self-contained HTML runs on reader request in a sandboxed iframe with scripts enabled and an opaque origin. A separate static bridge passes only the selected HTML, with referrers suppressed. Its CSP blocks network fetches and external scripts. The main application retains its own script policy.
 - **No persistence.** The token is held in memory while the tab is open. Nothing is written to localStorage, cookies or any server. Going back to the Keyhole home page drops the decoded token.
 - **Passphrase option.** Encrypts the token with AES-256-GCM using a key from PBKDF2-SHA256 (600,000 iterations, random 16-byte salt, random 12-byte IV). Tampering is detected by GCM.
 

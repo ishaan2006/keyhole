@@ -12,7 +12,7 @@ const CSP = [
   "style-src 'self'",
   "img-src 'self' blob: data: https:",
   "connect-src https://api.github.com",
-  "frame-src blob:",
+  "frame-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

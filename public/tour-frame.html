@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about:; connect-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Interactive visualization</title>
+  <style>html,body,iframe { display:block; width:100%; height:100%; margin:0; border:0; }</style>
+</head>
+<body>
+<script>
+  // The outer frame is a sandboxed, credential-free bridge. The supplied
+  // document inherits this page's CSP in a second, independently opaque frame.
+  function receive(event) {
+    if (parent === window || event.source !== parent || typeof event.data?.html !== "string") return;
+    window.removeEventListener("message", receive);
+    const view = document.createElement("iframe");
+    view.title = "Visualization content";
+    view.setAttribute("sandbox", "allow-scripts");
+    view.referrerPolicy = "no-referrer";
+    view.srcdoc = event.data.html;
+    document.body.replaceChildren(view);
+  }
+  window.addEventListener("message", receive);
+</script>
+</body>
+</html>
