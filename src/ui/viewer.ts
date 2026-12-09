@@ -17,7 +17,7 @@ import {
   submoduleWebUrl,
 } from "../files";
 import { COMMITS_PER_PAGE, GitHubClient, GitHubError, type CommitDiff, type CommitInfo, type RepoInfo, type RepoReader, type TreeEntry } from "../github";
-import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, MAX_SEARCH, shareHash, WrongPassphraseError, type Share, type ShareView } from "../link";
+import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, MAX_SEARCH, publicRepoHash, shareHash, WrongPassphraseError, type Share, type ShareView } from "../link";
 import { brand, logo, notice, SERVERS, spinner } from "./common";
 import { renderMarkdown } from "./markdown";
 import { decodeSnapshotLink, downloadSnapshot, isSnapshotLink, openSnapshot, SnapshotReader } from "../snapshot";
@@ -42,6 +42,8 @@ interface Session {
   byPath: Map<string, TreeEntry>;
   commit?: CommitInfo;
   expanded: Set<string>;
+  /** Build a hash link inside this view (share link or public repo). */
+  link(path?: string, ref?: string, view?: ShareView, lines?: { start: number; end: number }): string;
 }
 
 let session: Session | undefined;
@@ -85,12 +87,37 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
     client ??= new GitHubClient(share.token, share.owner, share.repo);
     const repo = await client.getRepo();
     const ref = routeRef || share.ref || repo.defaultBranch;
-    session = await loadRef({ payload, share, client, scope, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
+    session = await loadRef({ payload, share, client, scope, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set(), link: (p, r, v, l) => shareHash(payload, p, r, v, l) }, ref);
     // A folder or file link opens on what it shares.
     if (!path && !view && tourNumber === undefined && scope?.path && session.byPath.has(scope.path)) path = scope.path;
     renderShell(root, session, path, tourNumber, view, lines);
   } catch (e) {
     fatal(root, e instanceof Error ? e.message : String(e), share);
+  }
+}
+
+/** Entry point for `#/repo/<owner>/<repo>[/<path>]` (public repos, no token). */
+export async function renderPublicRepo(root: HTMLElement, owner: string, repoName: string, path: string, routeRef?: string, view?: ShareView, lines?: { start: number; end: number }): Promise<void> {
+  const payload = `repo:${owner}/${repoName}`;
+  if (session?.payload === payload) {
+    if (routeRef && routeRef !== session.ref) session = await loadRef(session, routeRef);
+    renderShell(root, session, path, undefined, view, lines);
+    return;
+  }
+  session = undefined;
+  document.title = `${owner}/${repoName} · Keyhole`;
+
+  clear(root);
+  root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner(`Opening ${owner}/${repoName}`)));
+  try {
+    const client = new GitHubClient(undefined, owner, repoName);
+    const repo = await client.getRepo();
+    const ref = routeRef || repo.defaultBranch;
+    const share: Share = { owner, repo: repoName, token: "", ref, createdAt: Math.floor(Date.now() / 1000) };
+    session = await loadRef({ payload, share, client, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set(), link: (p, r, v, l) => publicRepoHash(owner, repoName, p, r, v, l) }, ref);
+    renderShell(root, session, path, undefined, view, lines);
+  } catch (e) {
+    fatal(root, e instanceof Error ? e.message : String(e));
   }
 }
 
@@ -220,8 +247,8 @@ function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: n
   root.append(renderTopbar(root, s, title, path), h("div", { class: "layout" }, sidebar, content));
   if (tourNumber !== undefined) {
     const tour = s.share.tours?.[tourNumber - 1];
-    content.append(h("a", {href: shareHash(s.payload)}, "All tours"));
-    content.append(tour ? tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end }))
+    content.append(h("a", {href: s.link()}, "All tours"));
+    content.append(tour ? tourReader(tour, tourSources(s.client), stop => s.link(stop.file, tour.commit, undefined, { start: stop.start, end: stop.end }))
       : notice("warn", "This tour is missing from the share link."));
     return;
   }
@@ -260,7 +287,7 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
     { class: "topbar viewer-top" },
     brand(),
     h("div", { class: "repo-title" },
-      h("a", { href: shareHash(s.payload, "", s.ref), class: "repo-name" }, title),
+      h("a", { href: s.link("", s.ref), class: "repo-name" }, title),
       s.share.label ? h("span", { class: "muted small" }, s.repo.fullName) : null,
     ),
     refControl,
@@ -291,7 +318,7 @@ function branchSelect(root: HTMLElement, s: Session, path: string) {
       session = await loadRef(s, sel.value);
       session.branches = s.branches;
       const keep = session.byPath.has(path) ? path : "";
-      location.hash = shareHash(s.payload, keep, sel.value);
+      location.hash = s.link(keep, sel.value);
     } catch (e) {
       alertInline(root, e);
       sel.disabled = false;
@@ -364,7 +391,7 @@ function renderSidebar(s: Session, current: string) {
   const here = s.byPath.get(current)?.type === "tree" ? current : current.split("/").slice(0, -1).join("/");
   const search = h("input", { type: "search", placeholder: here ? `Search in ${here.split("/").pop()}/` : "Search in files", "aria-label": "Search inside files", class: "filter", maxlength: String(MAX_SEARCH) });
   search.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && search.value.trim()) location.hash = shareHash(s.payload, here, s.ref, { kind: "search", q: search.value.trim() });
+    if (ev.key === "Enter" && search.value.trim()) location.hash = s.link(here, s.ref, { kind: "search", q: search.value.trim() });
   });
 
   return h(
@@ -401,7 +428,7 @@ function buildLevel(s: Session, dir: string, current: string, redraw: (focusPath
 }
 
 function fileLink(s: Session, path: string, label: string, current: string, isDir = false) {
-  return h("a", { href: shareHash(s.payload, path, s.ref), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path, "data-path": path }, label);
+  return h("a", { href: s.link(path, s.ref), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path, "data-path": path }, label);
 }
 
 // ---------------------------------------------------------------------------
@@ -418,19 +445,19 @@ async function renderPath(el: HTMLElement, s: Session, path: string, lines?: { s
   if (entry.type === "commit") return renderSubmodule(el, s, entry);
   if (isTourPath(path)) {
     const tour = await openTourFile(s.client, entry, s.ref);
-    el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })), tourEditor(s.client, tour.commit, tour).element);
+    el.append(h("a", {href: s.link("", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => s.link(stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })), tourEditor(s.client, tour.commit, tour).element);
     return;
   }
   return renderFile(el, s, entry, lines);
 }
 
 function breadcrumbs(s: Session, path: string) {
-  const nav = h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("a", { href: shareHash(s.payload, "", s.ref) }, s.repo.fullName.split("/")[1]));
+  const nav = h("nav", { class: "crumbs", "aria-label": "Breadcrumb" }, h("a", { href: s.link("", s.ref) }, s.repo.fullName.split("/")[1]));
   const parts = path.split("/").filter(Boolean);
   parts.forEach((p, i) => {
     nav.append(h("span", { class: "sep" }, "/"));
     const sub = parts.slice(0, i + 1).join("/");
-    nav.append(i === parts.length - 1 ? h("strong", null, p) : h("a", { href: shareHash(s.payload, sub, s.ref) }, p));
+    nav.append(i === parts.length - 1 ? h("strong", null, p) : h("a", { href: s.link(sub, s.ref) }, p));
   });
   return nav;
 }
@@ -439,10 +466,10 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   if (!dir) {
     if (s.share.tour) {
       const tour = s.share.tour;
-      el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })));
+      el.append(tourReader(tour, tourSources(s.client), stop => s.link(stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })));
     }
-    const menu = repoTourList(s.client, s.tree, path => shareHash(s.payload, path, s.commit?.sha ?? s.ref),
-      s.share.tours?.map((tour, i) => ({tour, href: shareHash(s.payload) + "?tour=" + (i + 1)})), s.ref);
+    const menu = repoTourList(s.client, s.tree, path => s.link(path, s.commit?.sha ?? s.ref),
+      s.share.tours?.map((tour, i) => ({tour, href: s.link() + "?tour=" + (i + 1)})), s.ref);
     if (menu) el.append(menu);
     if (s.commit) el.append(tourEditor(s.client, s.commit.sha).element);
   }
@@ -453,9 +480,9 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
         h("strong", null, s.commit.author), " ", h("span", null, s.commit.message),
         h("span", { class: "spacer" }),
         s.client.hasHistory === false ? h("code", null, s.commit.sha.slice(0, 7))
-          : h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: s.commit.sha }) }, h("code", null, s.commit.sha.slice(0, 7))), " · ",
+          : h("a", { href: s.link("", s.ref, { kind: "commit", sha: s.commit.sha }) }, h("code", null, s.commit.sha.slice(0, 7))), " · ",
         relativeTime(Date.parse(s.commit.date) / 1000),
-        ...(s.client.hasHistory === false ? [] : [" · ", h("a", { href: shareHash(s.payload, dir, s.ref, { kind: "history" }) }, "History")]),
+        ...(s.client.hasHistory === false ? [] : [" · ", h("a", { href: s.link(dir, s.ref, { kind: "history" }) }, "History")]),
       ),
     );
   }
@@ -464,13 +491,13 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   const rows: HTMLElement[] = [];
   if (dir) {
     const up = dir.split("/").slice(0, -1).join("/");
-    rows.push(h("tr", null, h("td", { colspan: "2" }, h("a", { href: shareHash(s.payload, up, s.ref), class: "is-dir" }, ".."))));
+    rows.push(h("tr", null, h("td", { colspan: "2" }, h("a", { href: s.link(up, s.ref), class: "is-dir" }, ".."))));
   }
-  for (const d of dirs) rows.push(h("tr", null, h("td", null, h("a", { href: shareHash(s.payload, prefix + d, s.ref), class: "is-dir" }, d)), h("td", null)));
+  for (const d of dirs) rows.push(h("tr", null, h("td", null, h("a", { href: s.link(prefix + d, s.ref), class: "is-dir" }, d)), h("td", null)));
   for (const f of files) {
     rows.push(
       h("tr", null,
-        h("td", null, h("a", { href: shareHash(s.payload, f.path, s.ref), class: "is-file" }, f.path.slice(prefix.length))),
+        h("td", null, h("a", { href: s.link(f.path, s.ref), class: "is-file" }, f.path.slice(prefix.length))),
         h("td", { class: "size" }, f.size !== undefined ? formatBytes(f.size) : ""),
       ),
     );
@@ -512,7 +539,7 @@ async function renderSubmodule(el: HTMLElement, s: Session, entry: TreeEntry) {
 async function renderFile(el: HTMLElement, s: Session, f: TreeEntry, lines?: { start: number; end: number }) {
   const name = f.path.split("/").pop()!;
   const dl = h("button", { type: "button", class: "btn btn-sm" }, "Download");
-  const history = s.client.hasHistory === false ? null : h("a", { href: shareHash(s.payload, f.path, s.ref, { kind: "history" }), class: "btn btn-sm" }, "History");
+  const history = s.client.hasHistory === false ? null : h("a", { href: s.link(f.path, s.ref, { kind: "history" }), class: "btn btn-sm" }, "History");
   const size = h("span", { class: "muted" }, f.size !== undefined ? formatBytes(f.size) : "");
   const head = h("div", { class: "file-head" }, h("strong", null, name), size, h("span", { class: "spacer" }), history, dl);
   const body = h("div", { class: "file-body" }, spinner());
@@ -583,7 +610,7 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry, lines?: { s
 
 function markdown(s: Session, fromPath: string, text: string) {
   return renderMarkdown(text, fromPath, {
-    link: (target) => shareHash(s.payload, target, s.ref),
+    link: (target) => s.link(target, s.ref),
     entry: (path) => s.byPath.get(path),
     load: (sha) => s.client.getBlob(sha, s.ref),
     objectUrl: blobUrl,
@@ -620,7 +647,7 @@ async function renderHistory(el: HTMLElement, s: Session, path: string) {
 
 function historyItem(s: Session, c: CommitInfo) {
   return h("li", null,
-    h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: c.sha }), class: "history-msg" }, c.message || "(no message)"),
+    h("a", { href: s.link("", s.ref, { kind: "commit", sha: c.sha }), class: "history-msg" }, c.message || "(no message)"),
     h("div", { class: "muted small" }, c.author, " · ", relativeTime(Date.parse(c.date) / 1000), " · ", h("code", null, c.sha.slice(0, 7))),
   );
 }
@@ -636,7 +663,7 @@ async function renderSearch(el: HTMLElement, s: Session, dir: string, q: string)
   const prefix = dir ? `${dir}/` : "";
   const input = h("input", { type: "search", value: q, class: "filter search-box", "aria-label": "Search inside files", maxlength: String(MAX_SEARCH) });
   input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter" && input.value.trim()) location.hash = shareHash(s.payload, dir, s.ref, { kind: "search", q: input.value.trim() });
+    if (ev.key === "Enter" && input.value.trim()) location.hash = s.link(dir, s.ref, { kind: "search", q: input.value.trim() });
   });
   el.append(breadcrumbs(s, dir), h("h2", { class: "page-title" }, "Search", h("span", { class: "muted small" }, ` in ${dir || s.repo.fullName.split("/")[1]} on ${shortRef(s.ref)}`)), input);
 
@@ -698,7 +725,7 @@ function searchHit(s: Session, path: string, hits: ReturnType<typeof searchText>
     h("span", { class: "search-ln" }, String(m.line)),
     h("code", null, m.text.slice(0, m.start), h("mark", null, m.text.slice(m.start, m.end)), m.text.slice(m.end))));
   return h("article", { class: "file-view search-hit" },
-    h("div", { class: "file-head" }, h("a", { href: shareHash(s.payload, path, s.ref) }, h("strong", null, path))),
+    h("div", { class: "file-head" }, h("a", { href: s.link(path, s.ref) }, h("strong", null, path))),
     h("div", { class: "search-lines" }, ...rows));
 }
 
@@ -720,8 +747,8 @@ async function renderCommit(el: HTMLElement, s: Session, sha: string) {
       body.join("\n").trim() ? h("pre", { class: "commit-body" }, body.join("\n").trim()) : null,
       h("div", { class: "muted small" },
         c.author, " committed ", relativeTime(Date.parse(c.date) / 1000), " · ", h("code", null, c.sha.slice(0, 7)),
-        ...c.parents.slice(0, 2).flatMap((p) => [" · parent ", h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: p }) }, h("code", null, p.slice(0, 7)))]),
-        " · ", h("a", { href: shareHash(s.payload, "", c.sha) }, "Browse files at this commit"),
+        ...c.parents.slice(0, 2).flatMap((p) => [" · parent ", h("a", { href: s.link("", s.ref, { kind: "commit", sha: p }) }, h("code", null, p.slice(0, 7)))]),
+        " · ", h("a", { href: s.link("", c.sha) }, "Browse files at this commit"),
       ),
       h("p", { class: "diff-stats" }, `${c.files.length} ${c.files.length === 1 ? "file" : "files"} changed, `,
         h("span", { class: "add" }, `+${c.additions}`), " ", h("span", { class: "del" }, `−${c.deletions}`)),
@@ -734,7 +761,7 @@ async function renderCommit(el: HTMLElement, s: Session, sha: string) {
 function diffFile(s: Session, sha: string, f: CommitDiff["files"][number]) {
   const name = f.previousPath && f.previousPath !== f.path ? `${f.previousPath} → ${f.path}` : f.path;
   const head = h("div", { class: "file-head" },
-    f.status === "removed" ? h("strong", null, name) : h("a", { href: shareHash(s.payload, f.path, sha) }, h("strong", null, name)),
+    f.status === "removed" ? h("strong", null, name) : h("a", { href: s.link(f.path, sha) }, h("strong", null, name)),
     h("span", { class: "muted small" }, f.status), h("span", { class: "spacer" }),
     h("span", { class: "add small" }, `+${f.additions}`), " ", h("span", { class: "del small" }, `−${f.deletions}`));
   const box = h("article", { class: "file-view diff-file" }, head);

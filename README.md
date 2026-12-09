@@ -15,7 +15,7 @@ Read-only, expiring, revocable. No server needed, no GitHub account to view.
 ![Runtime deps](https://img.shields.io/badge/runtime%20deps-4-informational)
 
 **[Open the live app](https://ishaan2006.github.io/keyhole/)** &nbsp;·&nbsp;
-**[See it running on its own repo](https://ishaan2006.github.io/keyhole/#/tour/ishaan2006/keyhole/e14700684d83b806f718114a50733739f38fa2c8)** &nbsp;·&nbsp;
+**[Browse Keyhole’s public source](https://ishaan2006.github.io/keyhole/#/repo/ishaan2006/keyhole/@main)** &nbsp;·&nbsp;
 **[Take the guided tour](https://ishaan2006.github.io/keyhole/#/demo)** &nbsp;·&nbsp;
 [Threat model](SECURITY.md)
 
@@ -97,7 +97,7 @@ By default there is no Keyhole server. The link carries the credential in the UR
 
 <p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"></p>
 
-### Three kinds of link
+### Three kinds of share link
 
 | | Token link (default) | [Server link](docs/SERVER.md) | Snapshot link |
 |---|---|---|---|
@@ -105,6 +105,19 @@ By default there is no Keyhole server. The link carries the credential in the UR
 | Viewers see | Live repo, every branch & history | Live repo, optionally scoped to a branch/folder | One frozen revision (whole repo or folder/file) |
 | Revoke | Delete the token (all links from it) | Per link | Delete the gist |
 | Runs on | Nothing | Your free Cloudflare Worker (`npm run setup:server`) | Nothing |
+
+Public repositories can also be browsed directly, with no token: `#/repo/<owner>/<repo>`.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/viewer.png" alt="Keyhole repository root with a file tree and rendered README"></td>
+<td width="50%"><img src="docs/images/code.png" alt="Keyhole showing a syntax-highlighted TypeScript file with line numbers"></td>
+</tr>
+<tr>
+<td align="center"><sub>Repository overview</sub></td>
+<td align="center"><sub>Readable source files</sub></td>
+</tr>
+</table>
 
 Server links can use a **GitHub App**, so the server only ever holds 1-hour, repo-scoped tokens.
 

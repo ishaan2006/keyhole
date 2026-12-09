@@ -6,7 +6,7 @@ import { renderCreate } from "./ui/create";
 import { renderHome } from "./ui/home";
 import { renderServer } from "./ui/server";
 import { renderSnapshot } from "./ui/snapshot";
-import { renderShare, resetViewer } from "./ui/viewer";
+import { renderPublicRepo, renderShare, resetViewer } from "./ui/viewer";
 
 const root = document.getElementById("app")!;
 let last: string | undefined;
@@ -30,12 +30,19 @@ function route() {
   }
 
   const r = parseHash(hash.startsWith("#/") ? hash : "");
-  if (r.kind !== "share") resetViewer(); // drop any decoded token from memory
+  if (r.kind !== "share" && r.kind !== "repo") resetViewer(); // drop any decoded token from memory
 
   if (r.kind === "share") {
     if (last !== "share") clear(root);
     last = "share";
     void renderShare(root, r.payload, r.path, r.ref, r.tourNumber, r.view, r.lines);
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (r.kind === "repo") {
+    if (last !== "repo") clear(root);
+    last = "repo";
+    void renderPublicRepo(root, r.owner, r.repo, r.path, r.ref, r.view, r.lines);
     window.scrollTo(0, 0);
     return;
   }

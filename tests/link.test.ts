@@ -7,6 +7,7 @@ import {
   isEncrypted,
   LinkError,
   parseHash,
+  publicRepoHash,
   shareHash,
   tokenKind,
   tokenTemplateUrl,
@@ -180,5 +181,15 @@ describe("line links", () => {
   it("parses a single line and ignores bad ranges", () => {
     expect(parseHash("#/s/p.abc/src/app.ts?L=7")).toMatchObject({ lines: { start: 7, end: 7 } });
     expect(parseHash("#/s/p.abc/src/app.ts?L=nope")).not.toHaveProperty("lines");
+  });
+});
+
+
+describe("public repo links", () => {
+  it("round-trips a public repo path and line range", () => {
+    const h = publicRepoHash("octocat", "hello", "src/main.ts", "main", undefined, { start: 5, end: 9 });
+    expect(h).toBe("#/repo/octocat/hello/@main/src/main.ts?L=5-9");
+    expect(parseHash(h)).toEqual({ kind: "repo", owner: "octocat", repo: "hello", path: "src/main.ts", ref: "main", lines: { start: 5, end: 9 }, view: undefined });
+    expect(parseHash("#/repo/octocat/hello")).toEqual({ kind: "repo", owner: "octocat", repo: "hello", path: "", ref: undefined, view: undefined, lines: undefined });
   });
 });

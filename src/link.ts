@@ -233,7 +233,8 @@ export type Route =
   | { kind: "new" }
   | { kind: "server" }
   | { kind: "snapshot" }
-  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView; lines?: { start: number; end: number } };
+  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView; lines?: { start: number; end: number } }
+  | { kind: "repo"; owner: string; repo: string; path: string; ref?: string; view?: ShareView; lines?: { start: number; end: number } };
 
 /** A page inside a share other than a file or folder. */
 export type ShareView = { kind: "history" } | { kind: "commit"; sha: string } | { kind: "search"; q: string };
@@ -262,7 +263,19 @@ export function parseHash(hash: string): Route {
   // Paths are percent-encoded by shareHash, so the first "?" starts the options.
   const q = h.indexOf("?");
   const params = new URLSearchParams(q < 0 ? "" : h.slice(q + 1));
-  const m = /^\/s\/([pekz]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(q < 0 ? h : h.slice(0, q));
+  const head = q < 0 ? h : h.slice(0, q);
+
+  const readExtras = () => {
+    const commit = params.get("commit");
+    const lines = parseLines(params.get("L") ?? params.get("lines"));
+    let view: ShareView | undefined;
+    if (commit && COMMIT_SHA.test(commit)) view = { kind: "commit", sha: commit };
+    else if (params.has("history")) view = { kind: "history" };
+    else if (params.get("search")?.trim()) view = { kind: "search", q: params.get("search")!.slice(0, MAX_SEARCH) };
+    return { lines, view };
+  };
+
+  const m = /^\/s\/([pekz]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(head);
   if (m) {
     let segments: string[];
     try {
@@ -274,27 +287,47 @@ export function parseHash(hash: string): Route {
     const route: Route = { kind: "share", payload: m[1], path: segments.join("/"), ref };
     const tour = params.get("tour");
     if (tour && /^[1-9]\d*$/.test(tour)) route.tourNumber = Number(tour);
-    const commit = params.get("commit");
-    const lines = parseLines(params.get("L") ?? params.get("lines"));
+    const { lines, view } = readExtras();
     if (lines) route.lines = lines;
-    if (commit && COMMIT_SHA.test(commit)) route.view = { kind: "commit", sha: commit };
-    else if (params.has("history")) route.view = { kind: "history" };
-    else if (params.get("search")?.trim()) route.view = { kind: "search", q: params.get("search")!.slice(0, MAX_SEARCH) };
+    if (view) route.view = view;
     return route;
+  }
+
+  const p = /^\/repo\/([\w-]+)\/([\w.-]+)(?:\/(.*))?$/.exec(head);
+  if (p) {
+    let segments: string[];
+    try {
+      segments = (p[3] ?? "").split("/").filter(Boolean).map(decodeURIComponent);
+    } catch {
+      segments = [];
+    }
+    const ref = segments[0]?.startsWith("@") ? segments.shift()!.slice(1) : undefined;
+    const { lines, view } = readExtras();
+    return { kind: "repo", owner: p[1], repo: p[2], path: segments.join("/"), ref, lines, view };
   }
   return { kind: "home" };
 }
 
-export function shareHash(payload: string, path = "", ref?: string, view?: ShareView, lines?: { start: number; end: number }): string {
-  const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
-  const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
+function viewSuffix(view?: ShareView, lines?: { start: number; end: number }): string {
   const params = new URLSearchParams();
   if (lines) params.set("L", lines.start === lines.end ? String(lines.start) : `${lines.start}-${lines.end}`);
   if (view?.kind === "history") params.set("history", "");
   else if (view?.kind === "commit") params.set("commit", view.sha);
   else if (view?.kind === "search") params.set("search", view.q);
-  const suffix = params.size ? `?${params.toString().replace(/=(&|$)/g, "$1")}` : "";
-  return `#/s/${payload}${branch}${p ? "/" + p : ""}${suffix}`;
+  return params.size ? `?${params.toString().replace(/=(&|$)/g, "$1")}` : "";
+}
+
+export function shareHash(payload: string, path = "", ref?: string, view?: ShareView, lines?: { start: number; end: number }): string {
+  const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
+  return `#/s/${payload}${branch}${p ? "/" + p : ""}${viewSuffix(view, lines)}`;
+}
+
+/** Link to a public repo's files (no token). */
+export function publicRepoHash(owner: string, repo: string, path = "", ref?: string, view?: ShareView, lines?: { start: number; end: number }): string {
+  const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
+  return `#/repo/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${branch}${p ? "/" + p : ""}${viewSuffix(view, lines)}`;
 }
 
 /** Only fine-grained PATs are accepted: they can be scoped to one repo and read-only. */
