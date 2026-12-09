@@ -1,83 +1,196 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="84" height="84" alt="Keyhole logo">
+
 # Keyhole
 
-**Share a private GitHub repo with anyone who has the link.** Read-only, expiring, revocable, and free. No server, no account for viewers.
+### “Anyone with the link can view” for private GitHub repos.
 
-GitHub has no "anyone with the link can view" option for private repos ([community discussion #44506](https://github.com/orgs/community/discussions/44506), open since 2023). Keyhole adds one, using only features GitHub already has.
+Read-only, expiring and revocable. No server, no database, and no GitHub account needed to view.
 
-## Guided code tours
+[![Test and deploy](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-e0a243)](LICENSE)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
+![Backend](https://img.shields.io/badge/backend-none-2ea44f)
+![Runtime deps](https://img.shields.io/badge/runtime%20deps-4-informational)
 
-Give readers a choice of guided tours on the repository opening page. Each tour explains a different topic through annotated code excerpts pinned to a commit. Attach your own images or interactive HTML visualizations to individual stops. Build a tour in the browser or ask a coding agent to write the same JSON file. [Try the source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Authoring guide and agent prompt](docs/TOURS.md)
+**[Open the live app](https://ishaan2006.github.io/keyhole/)** &nbsp;·&nbsp;
+**[Take the guided tour](https://ishaan2006.github.io/keyhole/#/demo)** &nbsp;·&nbsp;
+[Threat model](SECURITY.md) &nbsp;·&nbsp;
+[Architecture](docs/ARCHITECTURE.md)
 
-## Who it's for
+<br>
 
-- **Paper authors** whose journal wants the code while the repo stays private until publication.
-- **Students** who want a class project on their resume without making it public.
-- **Anyone collecting feedback** who wants reviewers to always see the latest commit.
+<img src="docs/images/home.png" alt="Keyhole home page: 'Anyone with the link can view your private repo', with a Create a share link button and a list of guided tours" width="880">
+
+</div>
+
+<br>
+
+## The problem
+
+Google Drive has “anyone with the link can view”. GitHub doesn't, and people have been [asking for it since 2023](https://github.com/orgs/community/discussions/44506). Today the options for showing someone a private repo are:
+
+- add them as a collaborator, which means they need a GitHub account and you have to remember to remove them,
+- send a ZIP, which is out of date as soon as you push again, or
+- make the repo public, which defeats the point.
+
+**Keyhole gives you one link.** The recipient opens it in any browser and gets a live, read-only view of your repo. When you're done, you delete the token and the link stops working.
+
+| Who | Why they use it |
+|---|---|
+| 🎓 **Students and job seekers** | Show a private class project to a recruiter without making the repo public. |
+| 📄 **Researchers** | Share code with journal reviewers while the repo stays private until publication. |
+| 💬 **Anyone collecting feedback** | Reviewers always see the latest commit, with no ZIPs to resend. |
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🔗 Share links
+- **One-click token setup.** Keyhole opens GitHub's token page already filled in (one repo, read-only, with an expiry).
+- **Optional passphrase.** AES-256-GCM, with the key derived using PBKDF2-SHA256 at 600,000 iterations.
+- **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching and ZIP download.
+- **Deep links** to a specific file or branch.
+
+</td>
+<td width="50%" valign="top">
+
+### 🧭 Guided code tours
+- **Walk readers through the code.** Annotated stops, each pinned to an exact commit so they never go out of date.
+- **Several tours per repo.** Readers pick one from the opening page.
+- **Attach images or interactive HTML** to any stop. HTML runs in a locked-down sandbox.
+- **Agent-ready.** There's a published JSON Schema, a validator, and a prompt you can give your coding agent.
+
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/tour.png" alt="A guided tour stop showing an annotated excerpt of src/link.ts with syntax highlighting"></td>
+<td width="50%"><img src="docs/images/sandbox.png" alt="An interactive visualization running inside the tour sandbox, showing that only the viewer holds the share token"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>A guided tour.</b> Notes next to real code at a pinned commit.</sub></td>
+<td align="center"><sub><b>An interactive stop.</b> Runs sandboxed, with no network and no token.</sub></td>
+</tr>
+</table>
 
 ## How it works
 
-1. You make a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) scoped to **one repo** with **Contents: read-only** and an expiry. Keyhole opens GitHub's token page with all of that prefilled except the repo, which you pick.
-2. Keyhole packs the token into the link's `#fragment`, optionally encrypted with a passphrase (AES-256-GCM, PBKDF2-SHA256, 600k iterations).
-3. A viewer opens the link. Their browser reads the fragment, which browsers never send to any server, and calls `api.github.com` directly to show the file tree, README, syntax-highlighted code, images and PDFs, plus a ZIP download.
-4. To revoke, delete the token on GitHub. Every link made from it stops working.
+There is no Keyhole server. The link itself carries the credential, in the one part of a URL that browsers never send anywhere.
 
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Owner
+    participant GH as GitHub
+    participant Link as Share link
+    actor Viewer
+    participant Host as Static host
+    Owner->>GH: Create a fine-grained token<br/>(one repo, read-only, expires)
+    Owner->>Link: Keyhole puts the token after the #<br/>(optionally encrypted with a passphrase)
+    Link->>Viewer: Sent by email, chat, a résumé…
+    Viewer->>Host: Load Keyhole's static files
+    Note over Host: Never receives the #fragment
+    Viewer->>GH: Browser calls api.github.com directly
+    GH-->>Viewer: Tree, files, README
+    Owner->>GH: Delete the token
+    GH--xViewer: Every link made from it stops working
 ```
- ┌──────────────┐  link: https://you.github.io/keyhole/#/s/<token, maybe encrypted>
- │  You (owner) │ ─────────────────────────────────────────────────────────────┐
- └──────────────┘                                                              ▼
-                       static files only                           ┌────────────────┐
- ┌──────────────┐ ◀──────────────────────────────────────────────  │ Viewer browser │
- │ GitHub Pages │      (never sees the #fragment)                  └────────────────┘
- └──────────────┘                                                     │  Bearer token
-                                                                      ▼  (CSP: only here)
-                                                              ┌─────────────────┐
-                                                              │ api.github.com  │
-                                                              └─────────────────┘
-```
 
-## Security in one minute
+1. **Make a token.** Keyhole prefills GitHub's form. You only pick the repo.
+2. **Get a link.** The token goes into the URL `#fragment`, which browsers leave out of HTTP requests and `Referer` headers.
+3. **Share it.** The viewer's browser talks straight to `api.github.com`, so the static host never sees the token.
+4. **Revoke whenever you like.** Delete the token on GitHub.
 
-- **The link is the key.** Anyone holding it can read the repo until the token expires or is deleted. Add a passphrase and send it separately for anything sensitive.
-- **The branch picker is a convenience, not a wall.** A technical viewer can pull the token out of the link and read every branch and the full history.
-- **Only Contents + Metadata read.** Issues, PRs, settings and Actions secrets stay hidden. Anything ever committed is visible.
-- **Classic tokens are refused**, since they reach every repo you can access. Keyhole also warns if a fine-grained token can see other private repos.
-- **Locked-down page.** A strict Content Security Policy only allows network requests to `api.github.com`, scripts only from Keyhole itself, and no inline scripts. READMEs are sanitized with DOMPurify. No analytics, cookies or storage.
+## Security, built in
 
-Full details: [SECURITY.md](SECURITY.md).
+Keyhole hands a credential to whoever holds the link, so the security model is the product. Every claim below is enforced in code.
 
-## Run it
+| Risk | How Keyhole handles it |
+|---|---|
+| A token that reaches too much | **Classic tokens are refused.** Fine-grained tokens are checked, and Keyhole warns if one can see other private repos. |
+| A token sent somewhere it shouldn't be | A **strict Content Security Policy** only allows `connect-src https://api.github.com`. No inline scripts, no `eval`. |
+| A malicious README | Markdown is **sanitized with DOMPurify**. SVGs render as images, so their scripts never run. |
+| A malicious tour visualization | It runs in **two nested opaque sandboxes** with no network, no storage and no access to the page that holds the token. |
+| A forwarded link | An **optional passphrase** (AES-256-GCM). Tokens expire on their own after 7 to 366 days. |
+| A crafted ZIP path | Paths containing `..`, absolute paths and empty segments are dropped before zipping. |
+| Data left behind | **No storage of any kind.** No cookies, no localStorage, no analytics. The token lives only in memory. |
+| A compromised build pipeline | GitHub Actions are **pinned to commit SHAs**. |
+
+> [!IMPORTANT]
+> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it. Branch selection controls where viewers land, not what they can reach. See the [full threat model](SECURITY.md).
+
+## Under the hood
+
+- **Zero backend.** About 2,200 lines of strict TypeScript compile to static files. Anything that serves HTML can host it.
+- **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`) and about 106 kB gzipped.
+- **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
+- **A versioned link format.** The `p.` and `e.` prefixes leave room for a future server mode without breaking existing links.
+- **Tested.** 55 unit tests cover the link format, the crypto round-trips, path handling and tour validation, and they run on every push in CI.
+- **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
+
+## Quick start
 
 ```bash
+git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
-npm test           # unit tests (link format, crypto, file helpers)
+npm test           # 55 unit tests
 npm run build      # static site in dist/
 ```
 
-### Host your own (free)
+### Host your own copy (free, about 2 minutes)
 
-Keyhole is meant to run from your own account, so your tokens only ever reach a site you control. The deploy workflow passes your repository name to the build, so the "Source" link, the security link and the demo all point at your copy with no edits.
+Keyhole is designed to run **from your own account**, so your tokens only ever reach a site you control.
 
-1. Fork this repo.
-2. In **Settings → Pages**, set **Source** to **GitHub Actions**.
-3. Push to `main`. The workflow tests, builds and deploys to `https://<you>.github.io/<repo>/`.
+1. **Fork** this repo.
+2. In **Settings → Pages**, set **Source** to **GitHub Actions**. Enable Actions on the fork if GitHub asks.
+3. **Push to `main`.** The workflow tests, builds and deploys to `https://<you>.github.io/<repo>/`.
 
-Because it's just static files, any static host works (Cloudflare Pages, Netlify, your own server). Set `KEYHOLE_BASE` to the path it's served from.
+Any static host works (Cloudflare Pages, Netlify, your own server). Set `KEYHOLE_BASE` to the path it's served from.
+
+## Write a guided tour
+
+A tour is a small JSON file committed under `.keyhole/tours/`:
+
+```json
+{
+  "version": 1,
+  "title": "Follow a request",
+  "description": "From the router to the database and back.",
+  "commit": "<full 40-character SHA>",
+  "stops": [
+    { "title": "Route the request", "file": "src/server.ts", "start": 12, "end": 24,
+      "note": "Every request enters here. Notice how auth runs before routing." }
+  ]
+}
+```
+
+Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can also build one in the browser, or give your coding agent the ready-made prompt in the **[tour authoring guide](docs/TOURS.md)**.
+
+<div align="center">
+<img src="docs/images/mobile.png" alt="Keyhole on a phone-sized screen" width="260">
+<br><sub>Works on phones too.</sub>
+</div>
 
 ## Roadmap
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Highlights:
-
-- [ ] Optional self-hosted **server mode** (Cloudflare Worker + GitHub App) for links that are truly limited to one branch, have per-link revocation, and show view counts
+- [ ] Optional **server mode** (Cloudflare Worker + GitHub App) for links limited to one branch, per-link revocation and view counts
 - [ ] Commit history and diffs
-- [ ] Branch in the URL so deep links survive branch switches
-- [ ] Lazy-load the code highlighter to shrink the first load
 - [ ] Share a single file or folder instead of the whole repo
+- [ ] Lazy-load the syntax highlighter for a faster first load
+
+Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Contributing
 
-PRs welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). For security reports, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE) © Ishaan Dixit
