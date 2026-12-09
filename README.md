@@ -55,7 +55,7 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 - **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching, ZIP download, search inside files, and clear notes for Git LFS files and submodules.
 - **Deep links** to a specific file or branch.
 - **Commit history and diffs.** Browse the log for the repo, a folder or a file, and read each commit's changes.
-- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, you revoke each one separately, see how often it was opened, and can limit it to one branch or one folder or file.
+- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, you revoke each one separately, see how often it was opened, and can limit it to one branch or one folder or file. With a GitHub App, the server's credentials expire every hour.
 - **Snapshot links** (optional). Freeze one revision, encrypt it in your browser and store it as a secret gist. The link holds the key and no token, and needs no server. Delete the gist to revoke it.
 
 </td>
@@ -104,7 +104,7 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 | A malicious README | Markdown is **sanitized with DOMPurify**. SVGs render as images, so their scripts never run. Images from other websites **wait for the viewer's click**, so a tracking pixel can't learn who opened the link. |
 | A malicious tour visualization | It runs in **two nested opaque sandboxes** with no network, no storage and no access to the page that holds the token. |
 | A forwarded link | An **optional passphrase** (AES-256-GCM). Tokens expire on their own after 7 to 366 days. |
-| A viewer extracting the token | **Server links** keep the token on your own Cloudflare Worker. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) **Snapshot links** hold no token at all: GitHub stores only ciphertext, and the key stays in the link's fragment. |
+| A viewer extracting the token | **Server links** keep the credential on your own Cloudflare Worker, ideally a **GitHub App** whose tokens last an hour and reach one repository each. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) **Snapshot links** hold no token at all: GitHub stores only ciphertext, and the key stays in the link's fragment. |
 | Sharing more than you meant to | Server links can be **limited to one branch, or one folder or file**. The Worker filters trees and diffs, refuses blobs outside the scope, and hides the messages of commits that don't touch it. |
 | One viewer draining the token | Server links are **rate-limited per link** (per minute and per hour), so one busy link can't use up the GitHub quota the others share. |
 | A crafted ZIP path | Paths containing `..`, absolute paths and empty segments are dropped before zipping. |
@@ -120,7 +120,7 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 - **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`) and about 106 kB gzipped.
 - **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
 - **A versioned link format.** `p.` (plain), `e.` (passphrase), `k.` (server) and `z.` (snapshot) links share one router, so new modes never break old links.
-- **Tested.** 94 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation and the server's access, scoping and rate-limit rules. 29 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
+- **Tested.** 103 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation and the server's access, scoping and rate-limit rules, and the GitHub App signing. 30 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
 - **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
 
 ## Quick start
@@ -175,7 +175,7 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 - [x] Commit history and diffs
 - [x] Share a single file or folder instead of the whole repo (server links)
 - [x] Lazy-load the syntax highlighter for a faster first load
-- [ ] A GitHub App instead of a personal token on the server, for short-lived credentials
+- [x] A GitHub App instead of a personal token on the server: one-hour, one-repository, read-only credentials
 
 Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

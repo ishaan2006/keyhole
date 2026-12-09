@@ -15,6 +15,8 @@
  * The token is only ever sent to api.github.com and never appears in a response.
  */
 
+import { AppAuthError, installationToken } from "./github-app";
+
 export interface KVNamespace {
   get(key: string, type: "json"): Promise<unknown>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
@@ -24,7 +26,14 @@ export interface KVNamespace {
 
 export interface Env {
   LINKS: KVNamespace;
-  /** Fine-grained, read-only token. Optional: without it only public repos work. */
+  /**
+   * Recommended: a GitHub App. The Worker mints a one-hour, one-repository, read-only token
+   * for each request's repository (docs/SERVER.md). Takes precedence over GITHUB_TOKEN.
+   */
+  GITHUB_APP_ID?: string;
+  /** The App's private key: the .pem file's contents. */
+  GITHUB_APP_PRIVATE_KEY?: string;
+  /** Alternative: a fine-grained, read-only personal token. Without either, only public repos work. */
   GITHUB_TOKEN?: string;
   /** Long random secret for creating and revoking links. */
   ADMIN_KEY?: string;
@@ -130,13 +139,12 @@ export function newLinkId(): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function githubHeaders(env: Env): Record<string, string> {
-  return {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "keyhole-server",
-    ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}),
-  };
+const usesApp = (env: Env) => Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY);
+
+/** The credential for one repository: an App installation token when configured, else the personal token. */
+async function credentialFor(env: Env, fetchImpl: Fetch, owner: string, repo: string): Promise<string | undefined> {
+  if (usesApp(env)) return installationToken(env.GITHUB_APP_ID!, env.GITHUB_APP_PRIVATE_KEY!, owner, repo, fetchImpl);
+  return env.GITHUB_TOKEN || undefined;
 }
 
 async function readLink(env: Env, id: string): Promise<LinkRecord | undefined> {
@@ -249,8 +257,25 @@ function relay(req: Request, env: Env, upstream: Response, immutable = false): R
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 
-function github(env: Env, fetchImpl: Fetch, path: string): Promise<Response> {
-  return fetchImpl(GITHUB + path, { headers: githubHeaders(env) });
+/** GET a `/repos/<owner>/<repo>/...` path with that repository's credential. */
+async function github(env: Env, fetchImpl: Fetch, path: string): Promise<Response> {
+  const m = /^\/repos\/([^/]+)\/([^/?]+)/.exec(path);
+  if (!m) throw new Error("github() only reads repository paths");
+  let credential: string | undefined;
+  try {
+    credential = await credentialFor(env, fetchImpl, decodeURIComponent(m[1]), decodeURIComponent(m[2]));
+  } catch (e) {
+    if (!(e instanceof AppAuthError)) throw e;
+    return new Response(JSON.stringify({ message: e.message }), { status: e.status, headers: { "Content-Type": "application/json" } });
+  }
+  return fetchImpl(GITHUB + path, {
+    headers: {
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "keyhole-server",
+      ...(credential ? { Authorization: `Bearer ${credential}` } : {}),
+    },
+  });
 }
 
 async function githubJson<T>(env: Env, fetchImpl: Fetch, path: string): Promise<T> {
@@ -438,11 +463,15 @@ async function createLink(req: Request, env: Env, fetchImpl: Fetch): Promise<Res
 
   let check: Response;
   try {
-    check = await fetchImpl(`${GITHUB}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, { headers: githubHeaders(env) });
+    check = await github(env, fetchImpl, `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
   } catch {
     return fail(req, env, 502, "Could not reach GitHub.");
   }
-  if (!check.ok) return fail(req, env, 400, `This server's GitHub token can't read ${owner}/${repo} (GitHub returned ${check.status}).`);
+  if (!check.ok) {
+    const detail = ((await check.json().catch(() => ({}))) as { message?: string }).message;
+    const who = usesApp(env) ? "This server's GitHub App" : "This server's GitHub token";
+    return fail(req, env, 400, check.status === 404 && detail?.includes("App") ? detail : `${who} can't read ${owner}/${repo} (GitHub returned ${check.status}).`);
+  }
   const branch = typeof ref === "string" && ref ? ref : ((await check.json().catch(() => ({}))) as { default_branch?: string }).default_branch;
   if (lockRef && !branch) return fail(req, env, 400, "Choose a branch to lock the link to.");
 
@@ -533,6 +562,9 @@ export async function handle(req: Request, env: Env, fetchImpl: Fetch = (i, init
     const auth = req.headers.get("Authorization") ?? "";
     const given = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!(await sameSecret(given, env.ADMIN_KEY))) return fail(req, env, 401, "Wrong admin key.");
+    if (parts[1] === "status" && parts.length === 2 && req.method === "GET") {
+      return json(req, env, 200, { auth: usesApp(env) ? "app" : env.GITHUB_TOKEN ? "token" : "none" });
+    }
     if (parts[1] === "links" && parts.length === 2) {
       if (req.method === "GET") return listLinks(req, env);
       if (req.method === "POST") return createLink(req, env, fetchImpl);

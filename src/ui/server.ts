@@ -1,6 +1,6 @@
 import { copyText, h, relativeTime } from "../dom";
 import { encodeServerShare, normalizeServerUrl, shareHash } from "../link";
-import { brand, notice, REPO_URL, SERVERS, spinner } from "./common";
+import { brand, notice, REPO, REPO_URL, SERVERS, spinner } from "./common";
 import { field, parseRepoInput } from "./create";
 
 interface ServerLink {
@@ -17,6 +17,19 @@ interface ServerLink {
 }
 
 class ServerError extends Error {}
+
+/** GitHub's App registration form, pre-filled with the only permission Keyhole needs (docs/SERVER.md). */
+function newAppUrl(): string {
+  const q = new URLSearchParams({
+    name: `Keyhole ${REPO.split("/")[0]}`.slice(0, 34),
+    description: "Serves read-only Keyhole links",
+    url: location.origin + location.pathname,
+    public: "false",
+    webhook_active: "false",
+    contents: "read",
+  });
+  return `https://github.com/settings/apps/new?${q}`;
+}
 
 /** Owner page for a Keyhole server: links hold only an ID, and the token stays on the server. */
 export function renderServer(root: HTMLElement): void {
@@ -177,7 +190,17 @@ export function renderServer(root: HTMLElement): void {
     connectOut.replaceChildren(spinner("Connecting"));
     try {
       await api("GET", "/admin/links");
-      connectOut.replaceChildren(notice("ok", `Connected to ${new URL(server).host}.`));
+      // Older servers don't have /admin/status; treat that as a personal token.
+      const { auth } = await api<{ auth: "app" | "token" | "none" }>("GET", "/admin/status").catch(() => ({ auth: "token" as const }));
+      const guide = h("span", null,
+        h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md#use-a-github-app-recommended`, target: "_blank", rel: "noopener noreferrer" }, "switch to a GitHub App"),
+        " (", h("a", { href: newAppUrl(), target: "_blank", rel: "noopener noreferrer" }, "create one"), ")");
+      connectOut.replaceChildren(
+        notice("ok", `Connected to ${new URL(server).host}.`),
+        auth === "app" ? h("p", { class: "muted small" }, "This server uses a GitHub App: each request gets a token that lasts an hour and can only read that one repository.")
+          : auth === "token" ? notice("info", "This server uses a personal access token, which lasts until it expires. For tokens that expire after an hour and reach one repository each, ", guide, ".")
+          : notice("warn", "This server has no GitHub credential, so it can only share public repositories. To share private ones, ", guide, "."),
+      );
       manage.hidden = false;
       await refresh();
     } catch (e) {

@@ -25,5 +25,9 @@ namespace_id = "1001"
   period = 60
 
 # Secrets (never put these in this file):
-#   npx wrangler secret put GITHUB_TOKEN   fine-grained, read-only Contents, only the repos you want to share
 #   npx wrangler secret put ADMIN_KEY      e.g. the output of: openssl rand -base64 32
+# and either a GitHub App (recommended: one-hour, one-repo tokens; see docs/SERVER.md)
+#   npx wrangler secret put GITHUB_APP_ID
+#   npx wrangler secret put GITHUB_APP_PRIVATE_KEY < path/to/app.private-key.pem
+# or a personal token
+#   npx wrangler secret put GITHUB_TOKEN   fine-grained, read-only Contents, only the repos you want to share

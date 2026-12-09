@@ -56,8 +56,6 @@ The recursive tree endpoint returns up to 100,000 entries; beyond that Keyhole s
 
 ## Keyhole server
 
-Built and optional: see [SERVER.md](SERVER.md). `worker/src/index.ts` is a dependency-free Cloudflare Worker. It holds a fine-grained token and stores link records (`{owner, repo, ref?, lockRef?, path?, label?, createdAt, expiresAt?}`) in KV under random 128-bit IDs. It serves the same GitHub REST paths the viewer already uses under `/l/<id>/…`, so the viewer only swaps the client's base URL (`k.` links) and never holds a token. Each request is parsed into a typed `ViewerRequest` before anything reaches GitHub; scoped links filter trees and diffs and check blob membership against the requested revision's tree. The viewer passes `?ref=` with blob requests so the server knows which tree to check. Views are counted in KV under `views:<id>`.
+Built and optional: see [SERVER.md](SERVER.md). `worker/src/index.ts` is a dependency-free Cloudflare Worker. It holds a GitHub App's private key (or, alternatively, a fine-grained token) and stores link records (`{owner, repo, ref?, lockRef?, path?, label?, createdAt, expiresAt?}`) in KV under random 128-bit IDs. It serves the same GitHub REST paths the viewer already uses under `/l/<id>/…`, so the viewer only swaps the client's base URL (`k.` links) and never holds a token. Each request is parsed into a typed `ViewerRequest` before anything reaches GitHub; scoped links filter trees and diffs and check blob membership against the requested revision's tree. The viewer passes `?ref=` with blob requests so the server knows which tree to check. Views are counted in KV under `views:<id>`.
 
-Still open:
-
-- **GitHub App instead of a PAT,** for short-lived installation tokens.
+With a GitHub App (`worker/src/github-app.ts`), the Worker signs a 10-minute RS256 JWT with WebCrypto, finds the App's installation for the link's repository, and mints an installation token restricted to that one repository and to `contents: read`. Tokens are cached per repository until five minutes before they expire (one hour). GitHub's PKCS#1 `.pem` is wrapped into PKCS#8 in code, so the downloaded file works as is.

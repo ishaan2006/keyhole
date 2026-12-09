@@ -168,6 +168,17 @@ test.describe("viewer", () => {
     await expect(page.locator(".ref-select")).toHaveCount(0);
   });
 
+  test("server admin page says which credential the server uses", async ({ page }) => {
+    await fakes(page);
+    await page.goto("#/server");
+    await page.getByLabel("Admin key").fill("x".repeat(32));
+    await page.getByRole("button", { name: "Connect" }).click();
+    await expect(page.getByText("This server uses a personal access token")).toBeVisible();
+    const create = page.getByRole("link", { name: "create one" });
+    await expect(create).toHaveAttribute("href", /^https:\/\/github\.com\/settings\/apps\/new\?.*contents=read/);
+    await expect(create).toHaveAttribute("href", /webhook_active=false/);
+  });
+
   test("snapshot link opens from the encrypted gist, without history", async ({ page }) => {
     await fakes(page);
     await page.goto(`#/s/${snapshot.payload}`);
