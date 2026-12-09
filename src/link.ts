@@ -233,7 +233,7 @@ export type Route =
   | { kind: "new" }
   | { kind: "server" }
   | { kind: "snapshot" }
-  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView };
+  | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView; lines?: { start: number; end: number } };
 
 /** A page inside a share other than a file or folder. */
 export type ShareView = { kind: "history" } | { kind: "commit"; sha: string } | { kind: "search"; q: string };
@@ -241,6 +241,16 @@ export type ShareView = { kind: "history" } | { kind: "commit"; sha: string } | 
 export const MAX_SEARCH = 200;
 
 const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+function parseLines(value: string | null): { start: number; end: number } | undefined {
+  if (!value) return undefined;
+  const m = /^L?(\d+)(?:-L?(\d+))?$/i.exec(value);
+  if (!m) return undefined;
+  const a = Number(m[1]);
+  const b = Number(m[2] ?? m[1]);
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 1 || b < 1) return undefined;
+  return { start: Math.min(a, b), end: Math.max(a, b) };
+}
 
 /** Parse `location.hash` into a route. */
 export function parseHash(hash: string): Route {
@@ -265,6 +275,8 @@ export function parseHash(hash: string): Route {
     const tour = params.get("tour");
     if (tour && /^[1-9]\d*$/.test(tour)) route.tourNumber = Number(tour);
     const commit = params.get("commit");
+    const lines = parseLines(params.get("L") ?? params.get("lines"));
+    if (lines) route.lines = lines;
     if (commit && COMMIT_SHA.test(commit)) route.view = { kind: "commit", sha: commit };
     else if (params.has("history")) route.view = { kind: "history" };
     else if (params.get("search")?.trim()) route.view = { kind: "search", q: params.get("search")!.slice(0, MAX_SEARCH) };
@@ -273,10 +285,15 @@ export function parseHash(hash: string): Route {
   return { kind: "home" };
 }
 
-export function shareHash(payload: string, path = "", ref?: string, view?: ShareView): string {
+export function shareHash(payload: string, path = "", ref?: string, view?: ShareView, lines?: { start: number; end: number }): string {
   const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
   const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
-  const suffix = !view ? "" : view.kind === "history" ? "?history" : view.kind === "commit" ? `?commit=${view.sha}` : `?search=${encodeURIComponent(view.q)}`;
+  const params = new URLSearchParams();
+  if (lines) params.set("L", lines.start === lines.end ? String(lines.start) : `${lines.start}-${lines.end}`);
+  if (view?.kind === "history") params.set("history", "");
+  else if (view?.kind === "commit") params.set("commit", view.sha);
+  else if (view?.kind === "search") params.set("search", view.q);
+  const suffix = params.size ? `?${params.toString().replace(/=(&|$)/g, "$1")}` : "";
   return `#/s/${payload}${branch}${p ? "/" + p : ""}${suffix}`;
 }
 

@@ -53,6 +53,17 @@ describe("snapshot links", () => {
     expect(reader.hasHistory).toBe(false);
   });
 
+  it("can scope a snapshot to one folder", async () => {
+    const fetched: string[] = [];
+    const { manifest, blobs } = await buildSnapshot({ ...source, getBlob: async (sha) => (fetched.push(sha), files[sha]) }, "main", "Only src", () => {}, "src");
+    expect(manifest.path).toBe("src");
+    expect(manifest.tree.map((e) => e.path)).toEqual(["src", "src/a.ts"]);
+    expect(fetched).toEqual(["b".repeat(40)]);
+    const reader = new SnapshotReader(manifest, blobs);
+    expect(new TextDecoder().decode(await reader.getBlob("b".repeat(40)))).toBe("export {}");
+    await expect(reader.getBlob("a".repeat(40))).rejects.toThrow();
+  });
+
   it("refuses a wrong key", async () => {
     const { manifest, blobs } = await buildSnapshot(source, "main", undefined);
     const { chunks } = await sealSnapshot(manifest, blobs);

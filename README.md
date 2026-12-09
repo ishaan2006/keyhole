@@ -53,10 +53,10 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 - **One-click token setup.** Keyhole opens GitHub's token page already filled in (one repo, read-only, with an expiry).
 - **Optional passphrase.** AES-256-GCM, with the key derived using PBKDF2-SHA256 at 600,000 iterations.
 - **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching, ZIP download, search inside files, and clear notes for Git LFS files and submodules.
-- **Deep links** to a specific file or branch.
+- **Deep links** to a specific file, branch, or line range (`?L=12-24`). Line numbers are clickable, and the file tree supports keyboard navigation.
 - **Commit history and diffs.** Browse the log for the repo, a folder or a file, and read each commit's changes.
 - **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, you revoke each one separately, see how often it was opened, and can limit it to one branch or one folder or file. With a GitHub App, the server's credentials expire every hour.
-- **Snapshot links** (optional). Freeze one revision, encrypt it in your browser and store it as a secret gist. The link holds the key and no token, and needs no server. Delete the gist to revoke it.
+- **Snapshot links** (optional). Freeze one revision (whole repo, or one folder/file), encrypt it in your browser and store it as a secret gist. The link holds the key and no token, and needs no server. Delete the gist to revoke it.
 
 </td>
 <td width="50%" valign="top">
@@ -98,7 +98,7 @@ By default there is no Keyhole server. The link itself carries the credential, i
 | | Token link (default) | [Server link](docs/SERVER.md) | Snapshot link |
 |---|---|---|---|
 | What the link holds | A read-only token, optionally passphrase-encrypted | A server URL and a random ID | A gist ID and an encryption key |
-| Viewers see | The live repo, every branch and its history | The live repo, optionally only one branch or folder | One frozen revision, no history |
+| Viewers see | The live repo, every branch and its history | The live repo, optionally only one branch or folder | One frozen revision (whole repo or one folder/file), no history |
 | Revoke | Delete the token (ends every link made from it) | Each link on its own | Delete the gist |
 | Something to run | Nothing | A free Cloudflare Worker of your own (`npm run setup:server`) | Nothing |
 | Make one at | [`#/new`](https://ishaan2006.github.io/keyhole/#/new) | `#/server` on your own copy | [`#/snapshot`](https://ishaan2006.github.io/keyhole/#/snapshot) |
@@ -137,12 +137,19 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 
 ## Quick start
 
+**Just want to use it?** Open **[ishaan2006.github.io/keyhole](https://ishaan2006.github.io/keyhole/)**, click **Create a share link**, and paste in a read-only token. No install, no account on Keyhole.
+
+**Want to run your own copy?**
+
 ```bash
 git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 113 unit tests
-npm run test:e2e   # 31 browser tests (uses your installed Google Chrome)
+```
+
+```bash
+npm test           # 116 unit tests
+npm run test:e2e   # browser tests (uses your installed Google Chrome)
 npm run build      # static site in dist/
 ```
 
@@ -190,15 +197,15 @@ Done:
 - [x] Server links limited to one branch, and view counts
 - [x] Encrypted snapshot links: no server and no token, stored as a secret Gist
 - [x] Commit history and diffs
-- [x] Share a single file or folder instead of the whole repo (server links)
+- [x] Share a single file or folder instead of the whole repo (server and snapshot links)
 - [x] Lazy-load the syntax highlighter for a faster first load
 - [x] A GitHub App instead of a personal token on the server: one-hour, one-repository, read-only credentials
+- [x] Keyboard navigation in the file tree
+- [x] Line links in the file view (`?L=12-24`), with clickable line numbers and highlighted ranges
 
 Ideas for next:
 
-- [ ] Keyboard navigation in the file tree
-- [ ] Line links (`#L12-L24`) in the file view
-- [ ] Snapshot links scoped to one folder
+- [ ] More ways to scope snapshot links (e.g. by glob)
 
 Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Have an idea? [Open an issue](https://github.com/ishaan2006/keyhole/issues).
 

@@ -170,3 +170,15 @@ describe("search route", () => {
     expect(parseHash("#/s/p.abc?search=")).not.toHaveProperty("view");
   });
 });
+
+describe("line links", () => {
+  it("round-trips a line range in the hash", () => {
+    const hash = shareHash("p.abc", "src/app.ts", "main", undefined, { start: 12, end: 24 });
+    expect(hash).toBe("#/s/p.abc/@main/src/app.ts?L=12-24");
+    expect(parseHash(hash)).toMatchObject({ path: "src/app.ts", ref: "main", lines: { start: 12, end: 24 } });
+  });
+  it("parses a single line and ignores bad ranges", () => {
+    expect(parseHash("#/s/p.abc/src/app.ts?L=7")).toMatchObject({ lines: { start: 7, end: 7 } });
+    expect(parseHash("#/s/p.abc/src/app.ts?L=nope")).not.toHaveProperty("lines");
+  });
+});

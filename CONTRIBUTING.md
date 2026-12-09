@@ -25,4 +25,4 @@ npm run setup:server -- --check    # if you run a Keyhole server: what's set up
 - Run `npm run build`; it typechecks first.
 - Changes to `worker/` take effect only after `npx wrangler deploy` in `worker/`. If you add a setting, add it to the committed `worker/wrangler.toml` template and to [docs/SERVER.md](docs/SERVER.md).
 
-Good first issues: keyboard navigation in the file tree, line links (`#L12-L24`) in the file view, and anything on the [roadmap](README.md#roadmap).
+Good first issues: anything on the [roadmap](README.md#roadmap).

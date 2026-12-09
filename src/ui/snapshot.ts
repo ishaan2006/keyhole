@@ -22,6 +22,7 @@ export function renderSnapshot(root: HTMLElement): void {
   document.title = "Snapshot link · Keyhole";
   const repoInput = h("input", { id: "snap-repo", type: "text", placeholder: "owner/repo", autocomplete: "off", spellcheck: "false" });
   const refInput = h("input", { id: "snap-ref", type: "text", placeholder: "Default branch", autocomplete: "off", spellcheck: "false" });
+  const pathInput = h("input", { id: "snap-path", type: "text", placeholder: "Whole repository", autocomplete: "off", spellcheck: "false" });
   const labelInput = h("input", { id: "snap-label", type: "text", maxlength: "120", placeholder: "e.g. Code for the hiring team" });
   const tokenInput = h("input", { id: "snap-token", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_..." });
   const gistInput = h("input", { id: "snap-gist", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Only if the first token can't create gists" });
@@ -47,7 +48,7 @@ export function renderSnapshot(root: HTMLElement): void {
       const ref = refInput.value.trim() || (await client.getRepo()).defaultBranch;
       const { manifest, blobs } = await buildSnapshot(client, ref, labelInput.value.trim() || undefined, (done, total) => {
         status.textContent = `${done} of ${total} files`;
-      });
+      }, pathInput.value);
       status.textContent = "Encrypting";
       const { key, chunks } = await sealSnapshot(manifest, blobs);
       status.textContent = `Uploading ${formatBytes(chunks.reduce((n, c) => n + c.length, 0))} of ciphertext`;
@@ -60,7 +61,7 @@ export function renderSnapshot(root: HTMLElement): void {
         setTimeout(() => (copy.textContent = "Copy"), 2000);
       });
       out.replaceChildren(
-        notice("ok", `Snapshot of ${manifest.repoInfo.fullName} at ${manifest.commit.sha.slice(0, 7)} made. The link holds no token, and GitHub stores only ciphertext.`),
+        notice("ok", `Snapshot of ${manifest.repoInfo.fullName}${manifest.path ? ` (${manifest.path})` : ""} at ${manifest.commit.sha.slice(0, 7)} made. The link holds no token, and GitHub stores only ciphertext.`),
         h("div", { class: "link-row" }, link, copy, h("a", { href: url, target: "_blank", rel: "noopener", class: "btn" }, "Open")),
         h("p", { class: "muted small" }, "To revoke the link, delete ", h("a", { href: gist.url, target: "_blank", rel: "noopener noreferrer" }, "its gist"),
           ". You can now delete the token too: the snapshot doesn't need it."),
@@ -83,6 +84,7 @@ export function renderSnapshot(root: HTMLElement): void {
       h("section", { class: "step" },
         h("h2", null, h("span", { class: "num" }, "1"), "Pick the revision"),
         h("div", { class: "grid2" }, field("Repository", repoInput), field("Branch, tag or commit (optional)", refInput)),
+        field("Folder or file (optional)", pathInput, "Leave empty for the whole repository. Set a folder or file to share only that part."),
         field("Title for viewers (optional)", labelInput),
       ),
       h("section", { class: "step" },

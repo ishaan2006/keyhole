@@ -32,6 +32,8 @@ export interface SnapshotManifest {
   label?: string;
   createdAt: number;
   ref: string;
+  /** Optional folder/file scope, like a server link's path. */
+  path?: string;
   repoInfo: RepoInfo;
   commit: CommitInfo;
   tree: TreeEntry[];
@@ -170,19 +172,62 @@ export async function downloadSnapshot(gist: string, fetchImpl: Fetch = fetch): 
 
 // ---------- building from a repository ----------
 
+function cleanPath(path: string | undefined): string | undefined {
+  const p = (path ?? "").replace(/^\/+|\/+$/g, "").replace(/\/+/g, "/");
+  if (!p) return undefined;
+  if (p.split("/").some((seg) => seg === "." || seg === "..")) throw new LinkError("Folder/file path can't contain . or .. segments.");
+  return p;
+}
+
+function within(path: string, scope: string): boolean {
+  return path === scope || path.startsWith(scope + "/");
+}
+
+function scopeTree(entries: TreeEntry[], scope: string): TreeEntry[] {
+  const out: TreeEntry[] = [];
+  const seen = new Set<string>();
+  const keepDir = (path: string) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    out.push({ path, type: "tree", sha: "" });
+  };
+  const keepAncestors = (path: string) => {
+    const parts = path.split("/");
+    for (let i = 1; i < parts.length; i++) keepDir(parts.slice(0, i).join("/"));
+  };
+  for (const e of entries) {
+    if (e.path === scope) {
+      keepAncestors(scope);
+      out.push(e);
+      if (e.type === "tree") for (const child of entries) if (child.path.startsWith(scope + "/")) out.push(child);
+      return out;
+    }
+    if (!within(e.path, scope)) continue;
+    keepAncestors(e.path);
+    out.push(e);
+  }
+  return out;
+}
+
 /** Read one revision through `source` (the owner's token) and pack it. */
 export async function buildSnapshot(
   source: RepoReader,
   ref: string,
   label: string | undefined,
   progress: (done: number, total: number) => void = () => {},
+  path?: string,
 ): Promise<{ manifest: SnapshotManifest; blobs: Map<string, Uint8Array> }> {
+  const scope = cleanPath(path);
   const [repoInfo, commit] = await Promise.all([source.getRepo(), source.getLatestCommit(ref)]);
   const { entries, truncated } = await source.getTree(commit.sha);
-  const wanted = [...new Map(entries.filter((e) => e.type === "blob").map((e) => [e.sha, e])).values()];
+  const scoped = scope ? scopeTree(entries, scope) : entries;
+  if (scope && !scoped.some((e) => e.path === scope || within(e.path, scope))) {
+    throw new LinkError(`${scope} isn't in this revision.`);
+  }
+  const wanted = [...new Map(scoped.filter((e) => e.type === "blob").map((e) => [e.sha, e])).values()];
   const total = wanted.reduce((n, e) => n + (e.size ?? 0), 0);
   if (total > MAX_SNAPSHOT_BYTES) {
-    throw new LinkError(`This revision holds ${Math.round(total / 1048576)} MB of files, over the ${MAX_SNAPSHOT_BYTES / 1048576} MB snapshot limit. Use a Keyhole server link instead.`);
+    throw new LinkError(`This ${scope ? "folder" : "revision"} holds ${Math.round(total / 1048576)} MB of files, over the ${MAX_SNAPSHOT_BYTES / 1048576} MB snapshot limit. Use a Keyhole server link instead.`);
   }
   const blobs = new Map<string, Uint8Array>();
   let done = 0;
@@ -201,10 +246,11 @@ export async function buildSnapshot(
     ...(label ? { label } : {}),
     createdAt: Math.floor(Date.now() / 1000),
     ref,
+    ...(scope ? { path: scope } : {}),
     repoInfo,
     commit,
-    tree: entries,
-    truncated,
+    tree: scoped,
+    truncated: scope ? false : truncated,
   };
   return { manifest, blobs };
 }
@@ -229,6 +275,11 @@ export class SnapshotReader implements RepoReader {
     }
   }
 
+  private allowedSha(sha: string): boolean {
+    const scope = this.manifest.path;
+    return this.manifest.tree.some((e) => e.type === "blob" && e.sha === sha && (!scope || e.path === scope || e.path.startsWith(scope + "/")));
+  }
+
   async getRepo() {
     return this.manifest.repoInfo;
   }
@@ -244,6 +295,7 @@ export class SnapshotReader implements RepoReader {
     return this.manifest.commit;
   }
   async getBlob(sha: string) {
+    if (!this.allowedSha(sha)) throw new GitHubError("That file isn't in this snapshot.", 404, "not-found");
     const b = this.blobs.get(sha);
     if (!b) throw new GitHubError("That file isn't in this snapshot.", 404, "not-found");
     return b;

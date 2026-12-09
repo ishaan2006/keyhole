@@ -21,7 +21,7 @@ import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, M
 import { brand, logo, notice, SERVERS, spinner } from "./common";
 import { renderMarkdown } from "./markdown";
 import { decodeSnapshotLink, downloadSnapshot, isSnapshotLink, openSnapshot, SnapshotReader } from "../snapshot";
-import { highlightInto } from "./highlight";
+
 
 import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
@@ -57,10 +57,10 @@ function blobUrl(bytes: Uint8Array, type: string): string {
 }
 
 /** Entry point for `#/s/<payload>/<path>`. */
-export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string, tourNumber?: number, view?: ShareView): Promise<void> {
+export async function renderShare(root: HTMLElement, payload: string, path: string, routeRef?: string, tourNumber?: number, view?: ShareView, lines?: { start: number; end: number }): Promise<void> {
   if (session?.payload === payload) {
     if (routeRef && routeRef !== session.ref) session = await loadRef(session, routeRef);
-    renderShell(root, session, path, tourNumber, view);
+    renderShell(root, session, path, tourNumber, view, lines);
     return;
   }
   session = undefined;
@@ -100,7 +100,7 @@ async function openSnapshotLink(root: HTMLElement, payload: string): Promise<{ s
   root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner("Downloading and decrypting the snapshot")));
   const { manifest, blobs } = await openSnapshot(await downloadSnapshot(link.gist), link.key);
   const share: Share = { owner: manifest.owner, repo: manifest.repo, token: "", ref: manifest.ref, label: manifest.label, createdAt: manifest.createdAt };
-  return { share, client: new SnapshotReader(manifest, blobs), scope: { snapshot: manifest.commit.sha } };
+  return { share, client: new SnapshotReader(manifest, blobs), scope: { snapshot: manifest.commit.sha, path: manifest.path } };
 }
 
 interface LinkScope {
@@ -207,7 +207,7 @@ function fatal(root: HTMLElement, message: string, share?: Share) {
 // ---------------------------------------------------------------------------
 // Shell: top bar, file tree, content pane
 
-function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: number, view?: ShareView) {
+function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: number, view?: ShareView, lines?: { start: number; end: number }) {
   revokeBlobUrls();
   clear(root);
   const title = s.share.label || s.repo.fullName;
@@ -220,14 +220,14 @@ function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: n
   if (tourNumber !== undefined) {
     const tour = s.share.tours?.[tourNumber - 1];
     content.append(h("a", {href: shareHash(s.payload)}, "All tours"));
-    content.append(tour ? tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit))
+    content.append(tour ? tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end }))
       : notice("warn", "This tour is missing from the share link."));
     return;
   }
   const page = view?.kind === "history" ? renderHistory(content, s, path)
     : view?.kind === "search" ? renderSearch(content, s, path, view.q)
     : view?.kind === "commit" ? renderCommit(content, s, view.sha)
-    : renderPath(content, s, path);
+    : renderPath(content, s, path, lines);
   page.catch((e) => {
     clear(content);
     content.append(notice("error", e instanceof Error ? e.message : String(e)));
@@ -323,6 +323,30 @@ function renderSidebar(s: Session, current: string) {
   filter.addEventListener("input", draw);
   filter.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") (treeEl.querySelector("a") as HTMLAnchorElement | null)?.click();
+    if (ev.key === "ArrowDown") { ev.preventDefault(); (treeEl.querySelector<HTMLElement>("a, button"))?.focus(); }
+  });
+  treeEl.addEventListener("keydown", (ev) => {
+    const keys = ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(ev.key)) return;
+    const items = Array.from(treeEl.querySelectorAll<HTMLElement>("a, button"));
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    const move = (n: number) => { ev.preventDefault(); items[Math.min(items.length - 1, Math.max(0, n))]?.focus(); };
+    if (ev.key === "ArrowDown") move(i + 1);
+    else if (ev.key === "ArrowUp") { if (i === 0) { ev.preventDefault(); filter.focus(); } else move(i - 1); }
+    else if (ev.key === "Home") move(0);
+    else if (ev.key === "End") move(items.length - 1);
+    else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+      const el = items[i];
+      const row = el.closest("li");
+      const toggle = row?.querySelector<HTMLButtonElement>(".twisty");
+      if (el.matches(".twisty")) {
+        const open = el.getAttribute("aria-expanded") === "true";
+        if ((ev.key === "ArrowRight") !== open) { ev.preventDefault(); el.click(); }
+        else if (ev.key === "ArrowRight") move(i + 1);
+        else move(i - 1);
+      } else if (ev.key === "ArrowLeft" && toggle) { ev.preventDefault(); toggle.focus(); }
+    }
   });
   draw();
 
@@ -373,7 +397,7 @@ function fileLink(s: Session, path: string, label: string, current: string, isDi
 // ---------------------------------------------------------------------------
 // Content pane
 
-async function renderPath(el: HTMLElement, s: Session, path: string) {
+async function renderPath(el: HTMLElement, s: Session, path: string, lines?: { start: number; end: number }) {
   el.append(breadcrumbs(s, path));
   const entry = path ? s.byPath.get(path) : undefined;
   if (path && !entry) {
@@ -384,10 +408,10 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
   if (entry.type === "commit") return renderSubmodule(el, s, entry);
   if (isTourPath(path)) {
     const tour = await openTourFile(s.client, entry, s.ref);
-    el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
+    el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })), tourEditor(s.client, tour.commit, tour).element);
     return;
   }
-  return renderFile(el, s, entry);
+  return renderFile(el, s, entry, lines);
 }
 
 function breadcrumbs(s: Session, path: string) {
@@ -405,7 +429,7 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   if (!dir) {
     if (s.share.tour) {
       const tour = s.share.tour;
-      el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)));
+      el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit, undefined, { start: stop.start, end: stop.end })));
     }
     const menu = repoTourList(s.client, s.tree, path => shareHash(s.payload, path, s.commit?.sha ?? s.ref),
       s.share.tours?.map((tour, i) => ({tour, href: shareHash(s.payload) + "?tour=" + (i + 1)})), s.ref);
@@ -475,7 +499,7 @@ async function renderSubmodule(el: HTMLElement, s: Session, entry: TreeEntry) {
     )));
 }
 
-async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
+async function renderFile(el: HTMLElement, s: Session, f: TreeEntry, lines?: { start: number; end: number }) {
   const name = f.path.split("/").pop()!;
   const dl = h("button", { type: "button", class: "btn btn-sm" }, "Download");
   const history = s.client.hasHistory === false ? null : h("a", { href: shareHash(s.payload, f.path, s.ref, { kind: "history" }), class: "btn btn-sm" }, "History");
@@ -523,7 +547,7 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
   const text = new TextDecoder().decode(bytes);
   if (isMarkdown(f.path)) {
     const view = markdown(s, f.path, text);
-    const src = codeBlock(text, "markdown");
+    const src = codeBlock(text, "markdown", lines, s.payload, f.path, s.ref);
     src.hidden = true;
     const toggle = h("button", { type: "button", class: "btn btn-sm" }, "Source");
     toggle.addEventListener("click", () => {
@@ -533,16 +557,69 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
     });
     head.insertBefore(toggle, dl);
     body.append(view, src);
+    if (lines) {
+      src.hidden = false;
+      view.hidden = true;
+      toggle.textContent = "Preview";
+      queueMicrotask(() => src.querySelector(".line-hit")?.scrollIntoView({ block: "center" }));
+    }
     return;
   }
-  body.append(codeBlock(text, languageFor(f.path)));
+  body.append(codeBlock(text, languageFor(f.path), lines, s.payload, f.path, s.ref));
+  if (lines) queueMicrotask(() => body.querySelector(".line-hit")?.scrollIntoView({ block: "center" }));
 }
 
-function codeBlock(text: string, lang: string | undefined) {
+function splitHighlightedLines(html: string, count: number): string[] {
+  const parts = html.split("\n");
+  if (parts.length > count && parts[parts.length - 1] === "") parts.pop();
+  const open: string[] = [];
+  const out = parts.map((line) => {
+    const prefix = open.join("");
+    const tagRe = /<span\b[^>]*>|<\/span>/g;
+    let m: RegExpExecArray | null;
+    while ((m = tagRe.exec(line))) {
+      if (m[0][1] === "/") open.pop();
+      else open.push(m[0]);
+    }
+    return prefix + line + "</span>".repeat(open.length);
+  });
+  while (out.length < count) out.push("");
+  return out.slice(0, count);
+}
+
+function codeBlock(text: string, lang: string | undefined, range?: { start: number; end: number }, payload?: string, path?: string, ref?: string) {
   const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  const code = h("code", { class: "hljs" }, text);
-  highlightInto(code, lang);
-  const gutter = h("pre", { class: "gutter", "aria-hidden": "true" }, lines.map((_, i) => String(i + 1)).join("\n"));
+  const code = h("code", { class: "hljs" });
+  const gutter = h("pre", { class: "gutter", "aria-label": "Line numbers" }, ...lines.map((_, i) => {
+    const n = i + 1;
+    const hit = range && n >= range.start && n <= range.end;
+    const label = String(n);
+    return payload && path
+      ? h("a", { href: shareHash(payload, path, ref, undefined, { start: n, end: n }), class: `ln${hit ? " line-hit" : ""}`, id: `L${n}` }, label)
+      : h("span", { class: `ln${hit ? " line-hit" : ""}` }, label);
+  }));
+  const setLines = (html: string[] | null) => {
+    code.replaceChildren(...lines.map((line, i) => {
+      const n = i + 1;
+      const hit = range && n >= range.start && n <= range.end;
+      const span = h("span", { class: `cline${hit ? " line-hit" : ""}`, "data-line": String(n) });
+      if (html) span.innerHTML = html[i] ?? "";
+      else span.textContent = line || " ";
+      return span;
+    }));
+  };
+  setLines(null);
+  if (lang) {
+    void (async () => {
+      try {
+        const hljs = await (await import("./highlight")).loadHighlighter();
+        if (!hljs.getLanguage(lang) || !code.isConnected) return;
+        const html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
+        setLines(splitHighlightedLines(html, lines.length));
+        code.classList.add("hljs");
+      } catch { /* keep plain text */ }
+    })();
+  }
   return h("div", { class: "code" }, gutter, h("pre", { class: "src" }, code));
 }
 
