@@ -7,6 +7,7 @@ import { demoTours } from "./demo-tours";
 import { renderMarkdown } from "./markdown";
 import { repoTourList } from "./tour-list";
 import { openTourFile, tourReader, tourSources } from "./tours";
+import { themeToggle } from "./theme";
 
 const imageUrls: string[] = [];
 
@@ -38,7 +39,7 @@ async function readmeSection(client: GitHubClient, owner: string, repo: string, 
 
 export async function renderPublicTour(root: HTMLElement, hash: string) {
   const main = h("main", {class: "page"}, spinner("Opening tour"));
-  root.append(h("header", {class: "topbar"}, brand()), main);
+  root.append(h("header", {class: "topbar"}, brand(), themeToggle()), main);
   document.title = "Guided tours · Keyhole";
   while (imageUrls.length) URL.revokeObjectURL(imageUrls.pop()!);
   try {

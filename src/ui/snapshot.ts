@@ -4,6 +4,7 @@ import { shareHash } from "../link";
 import { buildSnapshot, encodeSnapshotLink, MAX_SNAPSHOT_BYTES, sealSnapshot, uploadSnapshot } from "../snapshot";
 import { brand, notice, spinner } from "./common";
 import { field, parseRepoInput } from "./create";
+import { themeToggle } from "./theme";
 
 function snapshotTokenUrl(owner: string, repo: string): string {
   const q = new URLSearchParams({
@@ -76,7 +77,7 @@ export function renderSnapshot(root: HTMLElement): void {
   });
 
   root.append(
-    h("header", { class: "topbar" }, brand()),
+    h("header", { class: "topbar" }, brand(), themeToggle()),
     h("main", { class: "page create" },
       h("h1", null, "Make a snapshot link"),
       h("p", { class: "lede" }, "A frozen copy of one revision, encrypted in this browser and stored as a secret gist. The link carries the key and no token, and it keeps working without a server or a token."),

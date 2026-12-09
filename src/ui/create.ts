@@ -3,6 +3,7 @@ import { GitHubClient, GitHubError } from "../github";
 import { encodeShare, shareHash, tokenKind, tokenTemplateUrl, type Share } from "../link";
 import { tourEditor } from "./tours";
 import { brand, notice, spinner } from "./common";
+import { themeToggle } from "./theme";
 
 /** Accepts "owner/repo", "github.com/owner/repo" or a full GitHub URL. */
 export function parseRepoInput(raw: string): { owner: string; repo: string } | undefined {
@@ -267,7 +268,7 @@ export function renderCreate(root: HTMLElement): void {
   }
 
   root.append(
-    h("header", { class: "topbar" }, brand()),
+    h("header", { class: "topbar" }, brand(), themeToggle()),
     h(
       "main",
       { class: "page create" },

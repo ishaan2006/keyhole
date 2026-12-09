@@ -2,11 +2,12 @@ import { demoTours } from "./demo-tours";
 import { tourList } from "./tour-list";
 import { h } from "../dom";
 import { brand, REPO_URL } from "./common";
+import { themeToggle } from "./theme";
 
 export function renderHome(root: HTMLElement): void {
   document.title = "Keyhole: share a private GitHub repo with a link";
   root.append(
-    h("header", { class: "topbar" }, brand(), h("nav", null, h("a", { href: REPO_URL, target: "_blank", rel: "noopener noreferrer" }, "Source"))),
+    h("header", { class: "topbar" }, brand(), h("nav", null, h("a", { href: REPO_URL, target: "_blank", rel: "noopener noreferrer" }, "Source")), themeToggle()),
     h(
       "main",
       { class: "page home" },

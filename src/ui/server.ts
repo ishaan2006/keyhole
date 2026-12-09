@@ -2,6 +2,7 @@ import { copyText, h, relativeTime } from "../dom";
 import { encodeServerShare, normalizeServerUrl, shareHash } from "../link";
 import { brand, notice, REPO, REPO_URL, SERVERS, spinner } from "./common";
 import { field, parseRepoInput } from "./create";
+import { themeToggle } from "./theme";
 
 interface ServerLink {
   id: string;
@@ -73,7 +74,7 @@ export function renderServer(root: HTMLElement): void {
     h("h1", null, "Share without the token in the link"),
     h("p", { class: "lede" }, "Your Keyhole server keeps the GitHub credential. Each link carries only a random ID, so viewers never see a token, and you can revoke one link without breaking the others."),
   );
-  root.append(h("header", { class: "topbar" }, brand()), main);
+  root.append(h("header", { class: "topbar" }, brand(), themeToggle()), main);
 
   if (!SERVERS.length) {
     main.append(notice("info", "This copy of Keyhole isn't connected to a server yet. Set one up below (about 5 minutes), or ", h("a", { href: "#/new" }, "create a regular share link"), " instead."),

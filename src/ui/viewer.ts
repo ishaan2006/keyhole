@@ -27,6 +27,7 @@ import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
 import { openTourFile, tourEditor, tourReader, tourSources } from "./tours";
 import { codeBlock } from "./code";
+import { themeToggle } from "./theme";
 
 interface Session {
   payload: string;
@@ -81,7 +82,7 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
   }
 
   clear(root);
-  root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner(`Opening ${share.owner}/${share.repo}`)));
+  root.append(h("header", { class: "topbar" }, brand(), themeToggle()), h("main", { class: "page" }, spinner(`Opening ${share.owner}/${share.repo}`)));
 
   try {
     client ??= new GitHubClient(share.token, share.owner, share.repo);
@@ -108,7 +109,7 @@ export async function renderPublicRepo(root: HTMLElement, owner: string, repoNam
   document.title = `${owner}/${repoName} · Keyhole`;
 
   clear(root);
-  root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner(`Opening ${owner}/${repoName}`)));
+  root.append(h("header", { class: "topbar" }, brand(), themeToggle()), h("main", { class: "page" }, spinner(`Opening ${owner}/${repoName}`)));
   try {
     const client = new GitHubClient(undefined, owner, repoName);
     const repo = await client.getRepo();
@@ -125,7 +126,7 @@ export async function renderPublicRepo(root: HTMLElement, owner: string, repoNam
 async function openSnapshotLink(root: HTMLElement, payload: string): Promise<{ share: Share; client: RepoReader; scope: LinkScope }> {
   const link = decodeSnapshotLink(payload);
   clear(root);
-  root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page" }, spinner("Downloading and decrypting the snapshot")));
+  root.append(h("header", { class: "topbar" }, brand(), themeToggle()), h("main", { class: "page" }, spinner("Downloading and decrypting the snapshot")));
   const { manifest, blobs } = await openSnapshot(await downloadSnapshot(link.gist), link.key);
   const share: Share = { owner: manifest.owner, repo: manifest.repo, token: "", ref: manifest.ref, label: manifest.label, createdAt: manifest.createdAt };
   return { share, client: new SnapshotReader(manifest, blobs), scope: { snapshot: manifest.commit.sha, path: manifest.path } };
@@ -211,7 +212,7 @@ function askPassphrase(root: HTMLElement, payload: string): Promise<Share> {
         btn.textContent = "Unlock";
       }
     });
-    root.append(h("header", { class: "topbar" }, brand()), h("main", { class: "page narrow" }, form));
+    root.append(h("header", { class: "topbar" }, brand(), themeToggle()), h("main", { class: "page narrow" }, form));
     input.focus();
   });
 }
@@ -220,7 +221,7 @@ function fatal(root: HTMLElement, message: string, share?: Share) {
   clear(root);
   const expired = share?.expiresAt && share.expiresAt < Date.now() / 1000;
   root.append(
-    h("header", { class: "topbar" }, brand()),
+    h("header", { class: "topbar" }, brand(), themeToggle()),
     h(
       "main",
       { class: "page narrow" },
@@ -296,6 +297,7 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
     exp ? h("span", { class: "muted small exp", title: new Date(exp * 1000).toLocaleString() }, `Link expires ${relativeTime(exp)}`) : null,
     copyBtn,
     zipBtn,
+    themeToggle(),
   );
 }
 
