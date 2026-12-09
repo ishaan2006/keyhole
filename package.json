@@ -10,7 +10,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tour:check": "node --experimental-strip-types scripts/check-tour.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

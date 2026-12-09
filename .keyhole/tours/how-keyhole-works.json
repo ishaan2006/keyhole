@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "Follow a Keyhole link",
+  "commit": "b2a91c9a8e77c24466af4e2dc119089fb808f9c9",
+  "stops": [
+    {
+      "title": "Pack the link",
+      "file": "src/link.ts",
+      "start": 112,
+      "end": 125,
+      "note": "Start with the owner's share details. A plain link encodes them directly. Add a passphrase and the browser generates a fresh salt and IV before encrypting the same details."
+    },
+    {
+      "title": "Read as the recipient",
+      "file": "src/github.ts",
+      "start": 61,
+      "end": 73,
+      "note": "Follow the credential into the recipient's browser. The request sends the bearer token directly to GitHub and omits cookies, so the viewer can open the repository while signed out."
+    },
+    {
+      "title": "Close the door",
+      "file": "src/github.ts",
+      "start": 76,
+      "end": 83,
+      "note": "Deleting the token changes the next response from GitHub. The client translates a 401 into the message a reader sees when an owner revokes access."
+    }
+  ]
+}

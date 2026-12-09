@@ -18,6 +18,9 @@ import { GitHubClient, GitHubError, type CommitInfo, type RepoInfo, type TreeEnt
 import { decodeShare, isEncrypted, shareHash, WrongPassphraseError, type Share } from "../link";
 import { brand, logo, notice, spinner } from "./common";
 
+import { isTourPath } from "../tour";
+import { openTourFile, tourEditor, tourReader, tourSources } from "./tours";
+
 interface Session {
   payload: string;
   share: Share;
@@ -160,7 +163,7 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
   const zipBtn = h("button", { type: "button", class: "btn btn-sm" }, "Download ZIP");
   zipBtn.addEventListener("click", () => downloadZip(s, zipBtn));
 
-  let refControl: HTMLElement = h("span", { class: "badge", title: "Branch" }, s.ref);
+  let refControl: HTMLElement = h("span", { class: "badge", title: s.ref }, /^[0-9a-f]{40}$/.test(s.ref) ? s.ref.slice(0, 7) : s.ref);
   if (s.branches && s.branches.length > 1) refControl = branchSelect(root, s, path);
   else {
     // Load branches lazily so the first paint is one request cheaper.
@@ -188,6 +191,10 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
 
 function branchSelect(root: HTMLElement, s: Session, path: string) {
   const sel = h("select", { class: "ref-select", "aria-label": "Branch" }, ...s.branches!.map((b) => h("option", { value: b, selected: b === s.ref }, b)));
+  if (!s.branches!.includes(s.ref)) {
+    sel.prepend(h("option", {value: s.ref}, s.ref.slice(0, 7)));
+    sel.value = s.ref;
+  }
   sel.addEventListener("change", async () => {
     sel.disabled = true;
     try {
@@ -287,6 +294,11 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
     el.append(notice("info", "This is a git submodule, which points to another repository. Keyhole can't open it with this link."));
     return;
   }
+  if (isTourPath(path)) {
+    const tour = await openTourFile(s.client, entry);
+    el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
+    return;
+  }
   return renderFile(el, s, entry);
 }
 
@@ -302,6 +314,16 @@ function breadcrumbs(s: Session, path: string) {
 }
 
 async function renderDir(el: HTMLElement, s: Session, dir: string) {
+  if (!dir) {
+    if (s.share.tour) {
+      const tour = s.share.tour;
+      el.append(tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)));
+    }
+    const tours = s.tree.filter(entry => entry.type === "blob" && isTourPath(entry.path));
+    if (tours.length) el.append(h("section", {class: "tour-list"}, h("h2", null, "Guided tours"),
+      h("ul", null, ...tours.map(entry => h("li", null, h("a", {href: shareHash(s.payload, entry.path, s.commit?.sha ?? s.ref)}, entry.path.split("/").pop()!.slice(0, -5)))))));
+    if (s.commit) el.append(tourEditor(s.client, s.commit.sha).element);
+  }
   if (!dir && s.repo.description) el.append(h("p", { class: "repo-desc" }, s.repo.description));
   if (!dir && s.commit) {
     el.append(

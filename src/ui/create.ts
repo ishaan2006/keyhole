@@ -1,6 +1,7 @@
 import { clear, copyText, h, relativeTime } from "../dom";
 import { GitHubClient, GitHubError } from "../github";
 import { encodeShare, shareHash, tokenKind, tokenTemplateUrl, type Share } from "../link";
+import { tourEditor } from "./tours";
 import { brand, notice, spinner } from "./common";
 
 /** Accepts "owner/repo", "github.com/owner/repo" or a full GitHub URL. */
@@ -157,16 +158,48 @@ export function renderCreate(root: HTMLElement): void {
     const passInput = h("input", { id: "pass", type: "password", autocomplete: "new-password", placeholder: "Leave blank for no passphrase" });
     const makeBtn = h("button", { type: "button", class: "btn btn-primary" }, "Create link");
 
+    const include = h("input", {type: "checkbox"});
+    const editorHost = h("div");
+    const makeStatus = h("div", {"aria-live": "polite"});
+    const client = verified!.client;
+    let editor: ReturnType<typeof tourEditor> | undefined;
+    let attempt = 0;
+    include.onchange = async () => {
+      const request = ++attempt;
+      pathInput.disabled = include.checked;
+      refSelect.disabled = include.checked;
+      editorHost.hidden = !include.checked;
+      if (!include.checked || editor) return;
+      editorHost.replaceChildren(spinner("Finding source revision"));
+      try {
+        const revision = await client.getLatestCommit(refSelect.value);
+        if (request !== attempt) return;
+        editor = tourEditor(client, revision.sha, undefined, true);
+        editorHost.replaceChildren(editor.element);
+      } catch (error) {
+        if (request !== attempt) return;
+        editorHost.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)));
+      }
+    };
+    refSelect.onchange = () => { editor = undefined; editorHost.replaceChildren(); };
+
     makeBtn.addEventListener("click", async () => {
       if (!verified) return;
       makeBtn.disabled = true;
       makeBtn.textContent = passInput.value ? "Encrypting…" : "Creating…";
+      makeStatus.replaceChildren();
+      result.hidden = true;
       try {
-        const share: Share = { ...verified.share, ref: refSelect.value, label: labelInput.value.trim() || undefined };
+        if (include.checked && !editor) throw new Error("Wait for the tour editor to load, or turn off the tour to share the repository.");
+        const tour = include.checked ? await editor!.readValidated() : undefined;
+        const share: Share = { ...verified.share, tour, ref: tour?.commit ?? refSelect.value, label: labelInput.value.trim() || undefined };
         const payload = await encodeShare(share, passInput.value || undefined);
-        const path = pathInput.value.trim().replace(/^\/+|\/+$/g, "");
+        const path = tour ? "" : pathInput.value.trim().replace(/^\/+|\/+$/g, "");
         const url = `${location.origin}${location.pathname}${shareHash(payload, path)}`;
+        if (tour && url.length > 16000) throw new Error("This tour is too long to embed in a link. Download the tour JSON, commit it under .keyhole/tours/, then share its file path.");
         renderResult(url, Boolean(passInput.value), share, path);
+      } catch (error) {
+        makeStatus.replaceChildren(notice("error", error instanceof Error ? error.message : String(error)));
       } finally {
         makeBtn.disabled = false;
         makeBtn.textContent = "Create link";
@@ -180,8 +213,9 @@ export function renderCreate(root: HTMLElement): void {
         field("Title for viewers (optional)", labelInput),
       ),
       field("Start at file or folder (optional)", pathInput, "This controls where the viewer opens. The token still grants access to the entire repository."),
+      h("label", {class: "tour-opt"}, include, " Include a guided tour"), editorHost,
       field("Passphrase (optional)", passInput, "Encrypts the token inside the link. Send the passphrase separately, e.g. by text. There is no way to recover it."),
-      h("div", { class: "actions" }, makeBtn),
+      h("div", { class: "actions" }, makeBtn), makeStatus,
     );
     step3.hidden = false;
   }

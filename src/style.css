@@ -275,3 +275,29 @@ a.is-file::before { border: 1.5px solid var(--muted); width: 9px; height: 11px; 
 .hljs-deletion { color: var(--err); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 700; }
+
+/* Guided tours inherit the repository viewer's code and control styles. */
+.tour-reader, .tour-editor { margin: 0 0 20px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: clamp(14px, 3vw, 26px); min-width: 0; }
+.tour-reader h2 { margin: 0 0 16px; font-size: clamp(22px, 4vw, 32px); overflow-wrap: anywhere; }
+.tour-reader select { max-width: 100%; }
+.tour-stop h3 { margin: 24px 0 8px; font-size: 19px; overflow-wrap: anywhere; }
+.tour-note { max-width: 68ch; margin: 0 0 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tour-location, .tour-nav { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.tour-location { background: var(--soft); border: 1px solid var(--line); padding: 8px 12px; font: 13px var(--mono); overflow-wrap: anywhere; }
+.tour-location code, .tour-nav button:first-of-type { margin-left: auto; }
+.tour-snippet { border: 1px solid var(--line); border-top: 0; }
+.tour-snippet .code { max-height: 60vh; }
+.tour-nav { margin-top: 16px; }
+.tour-editor summary { cursor: pointer; font-weight: 600; }
+.tour-editor fieldset { min-width: 0; border: 1px solid var(--line); margin: 18px 0; padding: 8px 16px; }
+.tour-editor input, .tour-editor textarea { max-width: 100%; }
+.tour-editor legend { padding: 0 6px; font-weight: 600; }
+.tour-editor textarea, .tour-editor input[type="number"] { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--ink); background: var(--panel); }
+.tour-editor textarea { resize: vertical; }
+.tour-list h2 { margin-top: 0; }
+.line-picker { overflow: auto; max-height: 22rem; border: 1px solid var(--line); }
+.line-picker button { display: flex; width: max-content; min-width: 100%; gap: 12px; padding: 3px 8px; border: 0; background: var(--panel); color: var(--ink); font: 13px/1.5 var(--mono); text-align: left; cursor: pointer; }
+.line-picker button:hover { background: var(--soft); }
+.line-picker button[aria-pressed="true"] { background: var(--accent-soft); }
+.line-picker code { white-space: pre; }
+.line-number { min-width: 4ch; text-align: right; color: var(--muted); }

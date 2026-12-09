@@ -16,7 +16,10 @@
  * breaking existing links.
  */
 
+import { parseTour, type Tour } from "./tour";
+
 export interface Share {
+  tour?: Tour;
   owner: string;
   repo: string;
   /** Branch/tag the viewer opens on. Not a security boundary (see SECURITY.md). */
@@ -32,6 +35,7 @@ export interface Share {
 
 /** Compact on-the-wire shape to keep links short. */
 interface WireV1 {
+  tour?: Tour;
   v: 1;
   o: string;
   r: string;
@@ -72,6 +76,7 @@ export class LinkError extends Error {}
 
 function toWire(s: Share): WireV1 {
   const w: WireV1 = { v: 1, o: s.owner, r: s.repo, t: s.token, c: s.createdAt };
+  if (s.tour) w.tour = parseTour(s.tour);
   if (s.ref) w.b = s.ref;
   if (s.label) w.l = s.label;
   if (s.expiresAt) w.x = s.expiresAt;
@@ -84,6 +89,7 @@ function fromWire(raw: unknown): Share {
     throw new LinkError("Link is malformed or from an unsupported version.");
   }
   return {
+    ...(w.tour === undefined ? {} : {tour: parseTour(w.tour)}),
     owner: w.o,
     repo: w.r,
     token: w.t,

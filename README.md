@@ -4,6 +4,10 @@
 
 GitHub has no "anyone with the link can view" option for private repos ([community discussion #44506](https://github.com/orgs/community/discussions/44506), open since 2023). Keyhole adds one, using only features GitHub already has.
 
+## Guided code tours
+
+Show readers a sequence of annotated code excerpts pinned to a commit. Build a tour in the browser or ask a coding agent to write the same JSON file. [Try the source tour](https://ishaan2006.github.io/keyhole/#/demo) · [Authoring guide and agent prompt](docs/TOURS.md)
+
 ## Who it's for
 
 - **Paper authors** whose journal wants the code while the repo stays private until publication.

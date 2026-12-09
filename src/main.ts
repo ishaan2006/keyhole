@@ -1,4 +1,5 @@
 import "./style.css";
+import { renderPublicTour } from "./ui/public-tour";
 import { clear } from "./dom";
 import { parseHash } from "./link";
 import { renderCreate } from "./ui/create";
@@ -10,6 +11,15 @@ let last: string | undefined;
 
 function route() {
   const hash = location.hash;
+
+  if (hash === "#/demo" || hash.startsWith("#/tour/")) {
+    resetViewer();
+    last = "tour";
+    clear(root);
+    void renderPublicTour(root, hash);
+    window.scrollTo(0, 0);
+    return;
+  }
 
   // Plain in-page anchors (#how) scroll instead of routing.
   if (hash && !hash.startsWith("#/")) {

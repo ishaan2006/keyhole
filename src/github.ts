@@ -48,7 +48,7 @@ export class GitHubClient {
   readonly meta: TokenMeta = {};
 
   constructor(
-    private token: string,
+    private token: string | undefined,
     readonly owner: string,
     readonly repo: string,
     private fetchImpl: typeof fetch = (...a) => fetch(...a),
@@ -63,7 +63,7 @@ export class GitHubClient {
     try {
       res = await this.fetchImpl(url, {
         headers: {
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token === undefined ? {} : {Authorization: `Bearer ${this.token}`}),
           Accept: "application/vnd.github+json",
           "X-GitHub-Api-Version": "2022-11-28",
         },

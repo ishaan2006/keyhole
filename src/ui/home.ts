@@ -16,7 +16,7 @@ export function renderHome(root: HTMLElement): void {
         ),
         h("div", { class: "actions" },
           h("a", { href: "#/new", class: "btn btn-primary" }, "Create a share link"),
-          h("a", { href: "#how", class: "btn" }, "How it works"),
+          h("a", { href: "#/demo", class: "btn" }, "Tour the source code"),
         ),
       ),
       h("section", { class: "uses" },
