@@ -15,9 +15,9 @@ Read-only, expiring, revocable. No server needed, no GitHub account to view.
 ![Runtime deps](https://img.shields.io/badge/runtime%20deps-4-informational)
 
 **[Open the live app](https://ishaan2006.github.io/keyhole/)** &nbsp;·&nbsp;
+**[See it running on its own repo](https://ishaan2006.github.io/keyhole/#/tour/ishaan2006/keyhole/e14700684d83b806f718114a50733739f38fa2c8)** &nbsp;·&nbsp;
 **[Take the guided tour](https://ishaan2006.github.io/keyhole/#/demo)** &nbsp;·&nbsp;
-[Threat model](SECURITY.md) &nbsp;·&nbsp;
-[Architecture](docs/ARCHITECTURE.md)
+[Threat model](SECURITY.md)
 
 <br>
 
