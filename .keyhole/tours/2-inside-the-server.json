@@ -1,15 +1,20 @@
 {
   "version": 1,
   "title": "Inside the Keyhole server",
-  "description": "Follow a viewer's request through the optional Cloudflare Worker: branch and folder limits, hidden commits, per-link rate limits and one-hour GitHub App tokens.",
-  "commit": "696c74f2cadbea5e6c4420007adb743d868d275c",
+  "description": "Follow a viewer's request through the optional Cloudflare Worker, with a live simulator: six allowed request shapes, branch and folder limits, hidden commits, per-link rate limits and one-hour GitHub App tokens.",
+  "commit": "e9688361db53b077896699ac6656fc269b75ffb4",
   "stops": [
     {
       "title": "One door for viewers",
       "file": "worker/src/index.ts",
       "start": 580,
       "end": 598,
-      "note": "Viewers reach the Worker at /l/<id>/…. The ID is looked up in KV; a missing, revoked or expired link gets the same 401. Opening a link counts a view, and every other request is parsed and rate-limited before anything reaches GitHub."
+      "note": "Viewers reach the Worker at /l/<id>/…. The ID is looked up in KV; a missing, revoked or expired link gets the same 401. Opening a link counts a view, and every other request is parsed and rate-limited before anything reaches GitHub.",
+      "visualization": {
+        "file": "docs/visualizations/server-sim.html",
+        "alt": "Send requests through a simulated Keyhole server and watch which of its five checks lets each one through or stops it",
+        "caption": "Toggle the branch lock and folder limit, then send requests. Each stops at the first check it fails, with the Worker's real status code and message. Fire 130 at once to hit the per-minute limit, or wait to watch the App token get replaced."
+      }
     },
     {
       "title": "Only six questions allowed",

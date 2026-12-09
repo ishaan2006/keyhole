@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "title": "How a tour works",
+  "description": "Tours like this one are JSON files pinned to a commit. See how Keyhole checks them, reads code at that exact commit, and runs interactive visualizations in two sandboxes that can't reach the share token.",
+  "commit": "e9688361db53b077896699ac6656fc269b75ffb4",
+  "stops": [
+    {
+      "title": "Checked before anything renders",
+      "file": "src/tour.ts",
+      "start": 64,
+      "end": 79,
+      "note": "Every tour goes through parseTour, whether it came from a share link, a file in the repo or the browser editor. The commit must be a full 40-character SHA, a tour has 1 to 40 stops, and each line range must start at 1 or later and can't run backwards. Branch names are refused on purpose: a branch moves."
+    },
+    {
+      "title": "Paths can't climb out",
+      "file": "src/tour.ts",
+      "start": 49,
+      "end": 53,
+      "note": "Stop files and visualization files must be plain repository paths: no empty segments, no . or .., no backslashes and no control characters. A tour can point anywhere in the repository, and nowhere outside it."
+    },
+    {
+      "title": "Everything comes from the pinned commit",
+      "file": "src/ui/tours.ts",
+      "start": 21,
+      "end": 42,
+      "note": "Each tour reads one tree, the one at its pinned commit, and caches it. Source excerpts and visualization files are both looked up in that tree, with size limits of 1 MiB for source and 10 MiB for a visualization. New commits on the branch can't shift a stop's lines.",
+      "visualization": {
+        "file": "docs/visualizations/pinning.html",
+        "alt": "Push commits to a file and compare a tour stop pinned to a commit with one that follows the branch",
+        "caption": "Push a few commits and watch a branch-following stop drift while the pinned one stays put. The flip side: this repository once rewrote its history, and every tour had to be repinned to the new commit."
+      }
+    },
+    {
+      "title": "A stale range fails loudly",
+      "file": "src/tour.ts",
+      "start": 93,
+      "end": 97,
+      "note": "If a stop asks for lines past the end of its file, the reader gets an error that names the file, its length and the stop's last line, instead of a quietly shorter excerpt."
+    },
+    {
+      "title": "Run only when asked",
+      "file": "src/ui/tour-visualization.ts",
+      "start": 19,
+      "end": 28,
+      "note": "An HTML visualization doesn't load until the reader presses Run. Keyhole then makes an iframe with scripts allowed but no same-origin access, waits for it to load, and posts exactly one message: the file's HTML. The token, the page and the repository stay on this side.",
+      "visualization": {
+        "file": "docs/visualizations/sandbox-flow.html",
+        "alt": "Step through where the share token lives, then try to reach the network, the viewer page or storage from inside a sandboxed visualization",
+        "caption": "This visualization is itself running in the two sandboxes. Press the three break-out buttons: each attempt really runs, and each is blocked."
+      }
+    },
+    {
+      "title": "A second sandbox, with no network",
+      "file": "public/tour-frame.html",
+      "start": 5,
+      "end": 24,
+      "note": "The bridge page has its own Content Security Policy: no network connections at all, and images only from data: and blob: URLs. It accepts one message, only from its parent, and puts the HTML into a second opaque iframe that inherits the same policy. A visualization can draw and compute, but it can't phone home or read the viewer."
+    },
+    {
+      "title": "Check it like CI would",
+      "file": "scripts/check-tour.mjs",
+      "start": 8,
+      "end": 24,
+      "note": "npm run tour:check reads each file straight from Git's object store at the pinned commit, not from the working tree. It runs the same parser and excerpt check as the viewer and confirms each visualization exists and fits the limit. A coding agent can write a tour and prove it valid before anyone opens it."
+    },
+    {
+      "title": "These tours ship with the app",
+      "file": "src/ui/demo-tours.ts",
+      "start": 1,
+      "end": 7,
+      "note": "The tours on Keyhole's home page are ordinary .keyhole/tours/*.json files, bundled at build time with Vite's import.meta.glob. Only the manifests are bundled. The code and visualizations still load from GitHub at the pinned commit, the same way a tour in your own repository would."
+    }
+  ]
+}
