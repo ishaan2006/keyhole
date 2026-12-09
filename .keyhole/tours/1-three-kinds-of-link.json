@@ -2,7 +2,7 @@
   "version": 1,
   "title": "Three kinds of link",
   "description": "Build every kind of link live, then follow how one viewer opens a token link, a passphrase link, a server link and an encrypted snapshot, and what each one puts in the reader's hands.",
-  "commit": "e9688361db53b077896699ac6656fc269b75ffb4",
+  "commit": "288a24597ae0e2ca2afc95d02b0eecbd70b1b1d3",
   "stops": [
     {
       "title": "Everything lives after the #",

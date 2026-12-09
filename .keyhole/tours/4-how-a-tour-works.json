@@ -2,7 +2,7 @@
   "version": 1,
   "title": "How a tour works",
   "description": "Tours like this one are JSON files pinned to a commit. See how Keyhole checks them, reads code at that exact commit, and runs interactive visualizations in two sandboxes that can't reach the share token.",
-  "commit": "e9688361db53b077896699ac6656fc269b75ffb4",
+  "commit": "288a24597ae0e2ca2afc95d02b0eecbd70b1b1d3",
   "stops": [
     {
       "title": "Checked before anything renders",

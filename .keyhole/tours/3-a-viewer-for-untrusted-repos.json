@@ -2,7 +2,7 @@
   "version": 1,
   "title": "A viewer for untrusted repos",
   "description": "A shared repo can contain anything. Feed the viewer a hostile README, then see how the page that holds the token handles scripts, tracking pixels, SVGs and booby-trapped ZIP paths.",
-  "commit": "e9688361db53b077896699ac6656fc269b75ffb4",
+  "commit": "288a24597ae0e2ca2afc95d02b0eecbd70b1b1d3",
   "stops": [
     {
       "title": "A page that can only talk to GitHub",
