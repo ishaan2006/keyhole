@@ -1,0 +1,47 @@
+# Security and threat model
+
+Keyhole makes a private repo readable by **anyone who holds the link**. That is the feature. This document is about doing it with as little extra risk as possible, and being clear about what it can't protect.
+
+## What a link grants
+
+A link contains a fine-grained personal access token (PAT). Keyhole guides owners to create it with:
+
+| Setting | Value | Why |
+|---|---|---|
+| Repository access | Only select repositories → one repo | Limits blast radius to one repo |
+| Contents | Read-only | Files, branches, tags, full git history |
+| Metadata | Read-only (always on) | Repo name, description, branches list |
+| Everything else | No access | Issues, PRs, wiki, Actions, secrets stay hidden |
+| Expiration | 7 to 366 days | Links die on their own |
+
+**Anyone with the link can read every branch, tag and past commit of that repo**, even though the viewer UI opens on one branch. If something must stay hidden, it can't be anywhere in the repo's history.
+
+## What Keyhole enforces
+
+- **Fine-grained tokens only.** Classic tokens (`ghp_…`) are rejected at link creation because they usually reach every repo the owner can access.
+- **Over-broad token warning.** On creation, Keyhole asks GitHub which other private repos the token can see and warns if there are any.
+- **Fragment-only transport.** The token lives after `#` in the URL. Browsers do not send the fragment in HTTP requests or in the `Referer` header, so the static host never receives it. `<meta name="referrer" content="no-referrer">` is set as well.
+- **Network allowlist.** Production builds ship a Content Security Policy with `connect-src https://api.github.com`, `script-src 'self'` (no inline or eval) and `default-src 'none'`. Even if an attacker got HTML into the page, the browser would refuse to send data elsewhere with `fetch`.
+- **Sanitized rendering.** Markdown is rendered with `marked` and sanitized with DOMPurify. SVGs are shown through `<img>`, which never runs their scripts.
+- **No persistence.** The token is held in memory while the tab is open. Nothing is written to localStorage, cookies or any server. Going back to the Keyhole home page drops the decoded token.
+- **Passphrase option.** Encrypts the token with AES-256-GCM using a key from PBKDF2-SHA256 (600,000 iterations, random 16-byte salt, random 12-byte IV). Tampering is detected by GCM.
+
+## What Keyhole cannot protect against
+
+| Risk | Notes |
+|---|---|
+| Link forwarded or leaked | By design anyone with it gets access. Use a passphrase, short expiry, and revoke when done. |
+| Browser history and sync | The full URL, fragment included, is saved in the viewer's history and synced bookmarks. |
+| Weak passphrase | An attacker with the link can try passphrases offline. Use 4+ random words. |
+| Compromised Keyhole host | Whoever controls the site's JavaScript could exfiltrate tokens. Self-host from a fork you control, or pin a reviewed commit. |
+| Branch scoping | Not possible with PATs. Needs the planned server mode (GitHub App + server-side checks). |
+| Org policies | Orgs may block or require approval for fine-grained PATs. That is the org's control, and Keyhole respects it. |
+| Shared rate limit | All viewers of one link share that token's 5,000 requests/hour. ZIP download uses one request per file. |
+
+## Revoking
+
+Delete the token at <https://github.com/settings/personal-access-tokens>. Every link built from it fails immediately with "expired or been revoked". To revoke one audience but not another, give each audience its own token.
+
+## Reporting a vulnerability
+
+Please open a [private security advisory](../../security/advisories/new) instead of a public issue.

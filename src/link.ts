@@ -1,0 +1,209 @@
+/**
+ * Share-link format.
+ *
+ * Everything a viewer needs lives in the URL *fragment* (after `#`). Browsers
+ * never send the fragment to any server, including the static host serving
+ * Keyhole, and it is stripped from the Referer header.
+ *
+ *   https://<host>/<base>/#/s/<payload>[/<path/inside/repo>]
+ *
+ * payload is one of:
+ *   p.<base64url(JSON)>                       plain share (link is the secret)
+ *   e.<base64url(ver | salt | iv | ciphertext)> passphrase-encrypted share
+ *
+ * The leading letter versions the format so a future server-backed mode
+ * (opaque link IDs, see docs/ARCHITECTURE.md) can add a new prefix without
+ * breaking existing links.
+ */
+
+export interface Share {
+  owner: string;
+  repo: string;
+  /** Branch/tag the viewer opens on. Not a security boundary (see SECURITY.md). */
+  ref?: string;
+  token: string;
+  /** Optional title shown to viewers, e.g. "Thesis draft for reviewers". */
+  label?: string;
+  /** Unix seconds when the link was made. */
+  createdAt: number;
+  /** Unix seconds when the token expires, if GitHub reported it. */
+  expiresAt?: number;
+}
+
+/** Compact on-the-wire shape to keep links short. */
+interface WireV1 {
+  v: 1;
+  o: string;
+  r: string;
+  b?: string;
+  t: string;
+  l?: string;
+  c: number;
+  x?: number;
+}
+
+const ENC_VERSION = 1;
+export const PBKDF2_ITERATIONS = 600_000; // OWASP 2023 guidance for PBKDF2-SHA256
+const SALT_LEN = 16;
+const IV_LEN = 12;
+
+// ---------- base64url ----------
+
+export function b64urlEncode(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function b64urlDecode(s: string): Uint8Array<ArrayBuffer> {
+  if (!/^[A-Za-z0-9_-]*$/.test(s)) throw new LinkError("Link is malformed.");
+  const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export class LinkError extends Error {}
+
+// ---------- (de)serialisation ----------
+
+function toWire(s: Share): WireV1 {
+  const w: WireV1 = { v: 1, o: s.owner, r: s.repo, t: s.token, c: s.createdAt };
+  if (s.ref) w.b = s.ref;
+  if (s.label) w.l = s.label;
+  if (s.expiresAt) w.x = s.expiresAt;
+  return w;
+}
+
+function fromWire(raw: unknown): Share {
+  const w = raw as Partial<WireV1>;
+  if (!w || w.v !== 1 || typeof w.o !== "string" || typeof w.r !== "string" || typeof w.t !== "string") {
+    throw new LinkError("Link is malformed or from an unsupported version.");
+  }
+  return {
+    owner: w.o,
+    repo: w.r,
+    token: w.t,
+    ref: w.b,
+    label: w.l,
+    createdAt: typeof w.c === "number" ? w.c : 0,
+    expiresAt: w.x,
+  };
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+async function deriveKey(passphrase: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  const base = await crypto.subtle.importKey("raw", enc.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+/** Build the payload string (the part after `#/s/`). */
+export async function encodeShare(share: Share, passphrase?: string): Promise<string> {
+  const json = enc.encode(JSON.stringify(toWire(share)));
+  if (!passphrase) return "p." + b64urlEncode(json);
+
+  const salt = crypto.getRandomValues(new Uint8Array(SALT_LEN));
+  const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
+  const key = await deriveKey(passphrase, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, json));
+  const out = new Uint8Array(1 + SALT_LEN + IV_LEN + ct.length);
+  out[0] = ENC_VERSION;
+  out.set(salt, 1);
+  out.set(iv, 1 + SALT_LEN);
+  out.set(ct, 1 + SALT_LEN + IV_LEN);
+  return "e." + b64urlEncode(out);
+}
+
+export function isEncrypted(payload: string): boolean {
+  return payload.startsWith("e.");
+}
+
+/** Parse a payload. Encrypted payloads need the passphrase. */
+export async function decodeShare(payload: string, passphrase?: string): Promise<Share> {
+  if (payload.startsWith("p.")) {
+    try {
+      return fromWire(JSON.parse(dec.decode(b64urlDecode(payload.slice(2)))));
+    } catch (e) {
+      if (e instanceof LinkError) throw e;
+      throw new LinkError("Link is malformed. It may have been cut off when copied.");
+    }
+  }
+  if (payload.startsWith("e.")) {
+    if (passphrase === undefined) throw new LinkError("This link needs a passphrase.");
+    const bytes = b64urlDecode(payload.slice(2));
+    if (bytes.length < 1 + SALT_LEN + IV_LEN + 16 || bytes[0] !== ENC_VERSION) {
+      throw new LinkError("Link is malformed or from an unsupported version.");
+    }
+    const salt = bytes.subarray(1, 1 + SALT_LEN);
+    const iv = bytes.subarray(1 + SALT_LEN, 1 + SALT_LEN + IV_LEN);
+    const ct = bytes.subarray(1 + SALT_LEN + IV_LEN);
+    const key = await deriveKey(passphrase, salt);
+    let plain: ArrayBuffer;
+    try {
+      plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct);
+    } catch {
+      throw new WrongPassphraseError("Wrong passphrase.");
+    }
+    return fromWire(JSON.parse(dec.decode(plain)));
+  }
+  throw new LinkError("Link is malformed or from an unsupported version.");
+}
+
+export class WrongPassphraseError extends LinkError {}
+
+// ---------- routing helpers ----------
+
+export type Route =
+  | { kind: "home" }
+  | { kind: "new" }
+  | { kind: "share"; payload: string; path: string };
+
+/** Parse `location.hash` into a route. */
+export function parseHash(hash: string): Route {
+  const h = hash.replace(/^#/, "");
+  if (h === "" || h === "/") return { kind: "home" };
+  if (h === "/new") return { kind: "new" };
+  const m = /^\/s\/([pe]\.[A-Za-z0-9_-]+)(?:\/(.*))?$/.exec(h);
+  if (m) {
+    const path = (m[2] ?? "").split("/").filter(Boolean).map(decodeURIComponent).join("/");
+    return { kind: "share", payload: m[1], path };
+  }
+  return { kind: "home" };
+}
+
+export function shareHash(payload: string, path = ""): string {
+  const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  return `#/s/${payload}${p ? "/" + p : ""}`;
+}
+
+/** Only fine-grained PATs are accepted: they can be scoped to one repo and read-only. */
+export function tokenKind(token: string): "fine-grained" | "classic" | "other" | "invalid" {
+  const t = token.trim();
+  if (/^github_pat_[A-Za-z0-9_]{20,}$/.test(t)) return "fine-grained";
+  if (/^gh[pousr]_[A-Za-z0-9]{20,}$/.test(t)) return "classic";
+  if (t.length === 0) return "invalid";
+  return "other";
+}
+
+/** Prefilled GitHub page for making a suitable token. */
+export function tokenTemplateUrl(owner: string, repo: string, days = 30): string {
+  const q = new URLSearchParams({
+    name: `Keyhole: ${repo}`.slice(0, 40),
+    description: `Read-only link sharing for ${owner}/${repo} via Keyhole. Delete this token to revoke the link.`,
+    target_name: owner,
+    expires_in: String(days),
+    contents: "read",
+  });
+  return `https://github.com/settings/personal-access-tokens/new?${q}`;
+}

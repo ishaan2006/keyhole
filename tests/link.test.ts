@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import {
+  b64urlDecode,
+  b64urlEncode,
+  decodeShare,
+  encodeShare,
+  isEncrypted,
+  LinkError,
+  parseHash,
+  shareHash,
+  tokenKind,
+  tokenTemplateUrl,
+  WrongPassphraseError,
+  type Share,
+} from "../src/link";
+
+const share: Share = {
+  owner: "ishaan2006",
+  repo: "secret-thesis",
+  ref: "main",
+  token: "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz",
+  label: "Draft for reviewers",
+  createdAt: 1_765_000_000,
+  expiresAt: 1_767_600_000,
+};
+
+describe("base64url", () => {
+  it("round-trips arbitrary bytes without padding or unsafe chars", () => {
+    const bytes = new Uint8Array(256).map((_, i) => i);
+    const s = b64urlEncode(bytes);
+    expect(s).not.toMatch(/[+/=]/);
+    expect(Array.from(b64urlDecode(s))).toEqual(Array.from(bytes));
+  });
+  it("rejects garbage", () => {
+    expect(() => b64urlDecode("abc$")).toThrow(LinkError);
+  });
+});
+
+describe("plain links", () => {
+  it("round-trip", async () => {
+    const p = await encodeShare(share);
+    expect(p.startsWith("p.")).toBe(true);
+    expect(isEncrypted(p)).toBe(false);
+    expect(await decodeShare(p)).toEqual(share);
+  });
+  it("do not contain the raw token text", async () => {
+    const p = await encodeShare(share);
+    expect(p).not.toContain("github_pat_");
+  });
+  it("omit optional fields", async () => {
+    const minimal: Share = { owner: "a", repo: "b", token: share.token, createdAt: 1 };
+    expect(await decodeShare(await encodeShare(minimal))).toEqual(minimal);
+  });
+  it("give a friendly error when truncated", async () => {
+    const p = await encodeShare(share);
+    await expect(decodeShare(p.slice(0, 20))).rejects.toThrow(LinkError);
+  });
+});
+
+describe("encrypted links", () => {
+  it("round-trip with the right passphrase", async () => {
+    const p = await encodeShare(share, "correct horse");
+    expect(isEncrypted(p)).toBe(true);
+    expect(await decodeShare(p, "correct horse")).toEqual(share);
+  });
+  it("reject the wrong passphrase", async () => {
+    const p = await encodeShare(share, "correct horse");
+    await expect(decodeShare(p, "battery staple")).rejects.toThrow(WrongPassphraseError);
+  });
+  it("ask for a passphrase when none is given", async () => {
+    const p = await encodeShare(share, "x");
+    await expect(decodeShare(p)).rejects.toThrow(/passphrase/);
+  });
+  it("use a fresh salt and IV each time", async () => {
+    const a = await encodeShare(share, "pw");
+    const b = await encodeShare(share, "pw");
+    expect(a).not.toEqual(b);
+  });
+  it("detect tampering", async () => {
+    const p = await encodeShare(share, "pw");
+    const bytes = b64urlDecode(p.slice(2));
+    bytes[bytes.length - 1] ^= 1;
+    await expect(decodeShare("e." + b64urlEncode(bytes), "pw")).rejects.toThrow(WrongPassphraseError);
+  });
+});
+
+describe("routing", () => {
+  it("parses home, new and share routes", () => {
+    expect(parseHash("")).toEqual({ kind: "home" });
+    expect(parseHash("#/new")).toEqual({ kind: "new" });
+    expect(parseHash("#/s/p.abc_-")).toEqual({ kind: "share", payload: "p.abc_-", path: "" });
+    expect(parseHash("#/s/e.xyz/src/my%20file.ts")).toEqual({
+      kind: "share",
+      payload: "e.xyz",
+      path: "src/my file.ts",
+    });
+  });
+  it("round-trips paths through shareHash", () => {
+    const h = shareHash("p.abc", "docs/a b/#weird.md");
+    expect(parseHash(h)).toEqual({ kind: "share", payload: "p.abc", path: "docs/a b/#weird.md" });
+  });
+  it("falls back to home for unknown routes", () => {
+    expect(parseHash("#/s/notapayload")).toEqual({ kind: "home" });
+  });
+});
+
+describe("tokens", () => {
+  it("classifies token kinds", () => {
+    expect(tokenKind(share.token)).toBe("fine-grained");
+    expect(tokenKind("ghp_" + "a".repeat(36))).toBe("classic");
+    expect(tokenKind("")).toBe("invalid");
+    expect(tokenKind("hunter2")).toBe("other");
+  });
+  it("builds a read-only token template URL", () => {
+    const u = new URL(tokenTemplateUrl("ishaan2006", "secret-thesis", 14));
+    expect(u.pathname).toBe("/settings/personal-access-tokens/new");
+    expect(u.searchParams.get("contents")).toBe("read");
+    expect(u.searchParams.get("target_name")).toBe("ishaan2006");
+    expect(u.searchParams.get("expires_in")).toBe("14");
+    expect(u.searchParams.get("name")!.length).toBeLessThanOrEqual(40);
+  });
+});
