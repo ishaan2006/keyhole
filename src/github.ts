@@ -104,13 +104,14 @@ export class GitHubClient implements RepoReader {
     private fetchImpl: typeof fetch = (...a) => fetch(...a),
     /** A Keyhole server's link endpoint, which adds the token on the server; defaults to GitHub itself. */
     private apiBase: string = API,
+    private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   ) {}
 
   private get base() {
     return `${this.apiBase}/repos/${encodeURIComponent(this.owner)}/${encodeURIComponent(this.repo)}`;
   }
 
-  private async request<T>(url: string): Promise<T> {
+  private async request<T>(url: string, attempt = 0): Promise<T> {
     let res: Response;
     try {
       res = await this.fetchImpl(url, {
@@ -128,6 +129,17 @@ export class GitHubClient implements RepoReader {
     const exp = parseExpiry(res.headers.get("github-authentication-token-expiration"));
     if (exp) this.meta.expiresAt = exp;
     if (res.ok) return (await res.json()) as T;
+
+    // A Keyhole server throttles busy links and says when to come back: wait (up to a minute, three times).
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    if (res.status === 429 && this.apiBase !== API && retryAfter > 0 && retryAfter <= 60 && attempt < 3) {
+      await this.sleep(retryAfter * 1000);
+      return this.request<T>(url, attempt + 1);
+    }
+    if (res.status === 429 && this.apiBase !== API) {
+      const mins = retryAfter > 0 ? Math.max(1, Math.ceil(retryAfter / 60)) : undefined;
+      throw new GitHubError(`This link is being used heavily, so its owner's server is pausing it.${mins ? ` Try again in about ${mins} min.` : ""}`, 429, "rate-limit");
+    }
 
     if (res.status === 401) {
       throw new GitHubError("This link has expired or been revoked by its owner.", 401, "auth");

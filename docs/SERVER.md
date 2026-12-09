@@ -43,7 +43,7 @@ npx wrangler deploy                           # prints https://keyhole-server.<y
 
 **4. Create links.** Open `https://you.github.io/keyhole/#/server`, enter your admin key, and create a link. The same page lists your active links with their view counts, and revokes them.
 
-**Updating.** After pulling a new Keyhole version, run `npx wrangler deploy` in `worker/` again so the Worker matches the site.
+**Updating.** After pulling a new Keyhole version, compare your `wrangler.toml` with the one in the repository (new settings such as `[[ratelimits]]` appear there), then run `npx wrangler deploy` in `worker/` again so the Worker matches the site.
 
 ## Limit what a link shows
 
@@ -63,12 +63,14 @@ Each time a link is opened, the Worker adds one to a counter in KV and shows it 
 - **Admin actions need the admin key.** It's compared in constant time and must be at least 24 characters. The `#/server` page keeps it in memory only.
 - **Other websites are refused.** Browser requests from origins not listed in `ALLOWED_ORIGINS` get a 403.
 - **The site's lock stays strict.** The CSP allows `api.github.com` plus exactly the server URLs set at build time.
+- **One link can't drain the token.** Each link may make 120 requests a minute (`[[ratelimits]]` in `wrangler.toml`) and 1,500 an hour (`LINK_REQUESTS_PER_HOUR`). Past that the Worker answers 429 with `Retry-After`, and the viewer waits and retries, so a big ZIP download slows down instead of failing. Both limits are approximate: Cloudflare counts per location, and the hourly count is kept per Worker instance.
 
 ### What a server link doesn't change
 
 - Without a branch or folder limit, a viewer can read the whole repository the link names, including every branch and its history, until you revoke the link.
 - Your Worker is now part of what you trust. Anyone who can change it, or read its secrets in Cloudflare, can use the token.
-- All links on one server share the token's GitHub rate limit of 5,000 requests per hour.
+- All links on one server share the token's GitHub rate limit of 5,000 requests per hour. The per-link limits stop one link from using it all, not several links together.
+- On a folder or file link, commit messages of commits that touch the folder are shown in full, even if those commits also changed other files.
 
 ## Run it locally
 

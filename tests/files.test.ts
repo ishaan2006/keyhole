@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findReadme, imageMime, isSafeArchivePath, languageFor, listDir, looksBinary, resolveRepoLink } from "../src/files";
+import { findReadme, imageMime, isSafeArchivePath, languageFor, listDir, looksBinary, isSearchable, parseGitmodules, parseLfsPointer, resolveRepoLink, searchText, submoduleWebUrl } from "../src/files";
 import { parseExpiry } from "../src/github";
 import type { TreeEntry } from "../src/github";
 
@@ -81,5 +81,46 @@ describe("isSafeArchivePath", () => {
   });
   it("rejects paths that could escape the folder", () => {
     for (const p of ["", "../evil", "a/../../b", "a/..", "/etc/passwd", "a//b", "./a", "a/./b", "a\\..\\b"]) expect(isSafeArchivePath(p)).toBe(false);
+  });
+});
+
+describe("Git LFS and submodules", () => {
+  it("recognises LFS pointers", () => {
+    const ptr = new TextEncoder().encode(`version https://git-lfs.github.com/spec/v1\noid sha256:${"a".repeat(64)}\nsize 1048576\n`);
+    expect(parseLfsPointer(ptr)).toEqual({ oid: "a".repeat(64), size: 1048576 });
+    expect(parseLfsPointer(new TextEncoder().encode("version https://git-lfs.github.com/spec/v1 is a URL in my notes"))).toBeUndefined();
+  });
+  it("reads .gitmodules and makes safe web links", () => {
+    const m = parseGitmodules('[submodule "lib"]\n\tpath = vendor/lib\n\turl = git@github.com:me/lib.git\n[submodule "x"]\n  url = https://gitlab.com/a/x.git\n  path = x\n');
+    expect([...m]).toEqual([["vendor/lib", "git@github.com:me/lib.git"], ["x", "https://gitlab.com/a/x.git"]]);
+    expect(submoduleWebUrl("git@github.com:me/lib.git")).toBe("https://github.com/me/lib");
+    expect(submoduleWebUrl("https://gitlab.com/a/x.git")).toBe("https://gitlab.com/a/x");
+    expect(submoduleWebUrl("../sibling.git")).toBeUndefined();
+    expect(submoduleWebUrl("javascript:alert(1)")).toBeUndefined();
+    expect(submoduleWebUrl("https://user:pw@host/x")).toBeUndefined();
+  });
+});
+
+describe("searchText", () => {
+  it("finds matches case-insensitively with line numbers", () => {
+    expect(searchText("one\nTwo three\nfour two", "two")).toEqual([
+      { line: 2, text: "Two three", start: 0, end: 3 },
+      { line: 3, text: "four two", start: 5, end: 8 },
+    ]);
+    expect(searchText("a\nb", "")).toEqual([]);
+    expect(searchText("x\nx\nx", "x", 2)).toHaveLength(2);
+  });
+  it("cuts long lines around the match", () => {
+    const line = "a".repeat(1000) + "NEEDLE" + "b".repeat(1000);
+    const [m] = searchText(line, "needle");
+    expect(m.text.length).toBeLessThan(310);
+    expect(m.text.slice(m.start, m.end)).toBe("NEEDLE");
+  });
+  it("skips files that aren't worth searching", () => {
+    expect(isSearchable({ path: "src/a.ts", type: "blob", sha: "x", size: 10 })).toBe(true);
+    expect(isSearchable({ path: "logo.png", type: "blob", sha: "x", size: 10 })).toBe(false);
+    expect(isSearchable({ path: "package-lock.json", type: "blob", sha: "x", size: 10 })).toBe(true);
+    expect(isSearchable({ path: "big.txt", type: "blob", sha: "x", size: 600 * 1024 })).toBe(false);
+    expect(isSearchable({ path: "src", type: "tree", sha: "x" })).toBe(false);
   });
 });

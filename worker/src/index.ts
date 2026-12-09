@@ -30,6 +30,14 @@ export interface Env {
   ADMIN_KEY?: string;
   /** Comma-separated origins of the Keyhole sites allowed to call this server, e.g. https://you.github.io */
   ALLOWED_ORIGINS?: string;
+  /** Cloudflare rate limiting binding: requests per link per minute (wrangler.toml). */
+  LINK_LIMITER?: RateLimiter;
+  /** GitHub requests one link may cause per hour (default 1500), so one link can't use up the token's 5,000. */
+  LINK_REQUESTS_PER_HOUR?: string;
+}
+
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
 export interface LinkRecord {
@@ -89,7 +97,7 @@ function corsHeaders(req: Request, env: Env): Record<string, string> {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, X-GitHub-Api-Version",
-    "Access-Control-Expose-Headers": "x-ratelimit-remaining, x-ratelimit-reset",
+    "Access-Control-Expose-Headers": "x-ratelimit-remaining, x-ratelimit-reset, Retry-After",
     "Access-Control-Max-Age": "600",
     Vary: "Origin",
   };
@@ -275,10 +283,65 @@ interface TreeData {
   tree: { path: string; type: string; sha: string; size?: number }[];
 }
 
+/**
+ * The tree a link may see at `ref`: everything for an unscoped link; for a folder or file
+ * link, the entries inside the path plus the folders above it. When GitHub truncates a
+ * huge repository's recursive tree, the path is found by walking down one folder at a time,
+ * so files deep inside a big repo still resolve.
+ */
 function treeAt(env: Env, fetchImpl: Fetch, record: LinkRecord, ref: string): Promise<TreeData | undefined> {
-  const key = `${record.owner}/${record.repo}@${ref}`.toLowerCase();
-  return cached(key, isCommitSha(ref) ? 3600 : 60, () =>
-    githubJson<TreeData>(env, fetchImpl, `${repoBase(record)}/git/trees/${encodeURIComponent(ref)}?recursive=1`));
+  const key = `${record.owner}/${record.repo}@${ref}#${record.path ?? ""}`.toLowerCase();
+  const base = repoBase(record);
+  const keep = (e: { path: string; type: string }) => inScope(record, e.path) || (e.type === "tree" && aboveScope(record, e.path));
+  return cached(key, isCommitSha(ref) ? 3600 : 60, async () => {
+    const full = await githubJson<TreeData>(env, fetchImpl, `${base}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+    if (!record.path) return full;
+    if (!full.truncated) return { ...full, tree: full.tree.filter(keep) };
+    const out: TreeData["tree"] = [];
+    let treeish = ref;
+    let prefix = "";
+    for (const seg of record.path.split("/")) {
+      const level = await githubJson<TreeData>(env, fetchImpl, `${base}/git/trees/${encodeURIComponent(treeish)}`);
+      const entry = level.tree.find((e) => e.path === seg);
+      if (!entry) return { sha: full.sha, truncated: false, tree: out };
+      prefix = prefix ? `${prefix}/${seg}` : seg;
+      out.push({ ...entry, path: prefix });
+      if (entry.type !== "tree") return { sha: full.sha, truncated: false, tree: out };
+      treeish = entry.sha;
+    }
+    const inside = await githubJson<TreeData>(env, fetchImpl, `${base}/git/trees/${treeish}?recursive=1`);
+    out.push(...inside.tree.map((e) => ({ ...e, path: `${prefix}/${e.path}` })));
+    return { sha: full.sha, truncated: inside.truncated, tree: out };
+  });
+}
+
+interface ScopedCommit {
+  sha: string;
+  parents?: { sha: string }[];
+  commit: { message: string; author: { name: string; email?: string; date: string }; committer?: unknown; verification?: unknown };
+  author?: unknown;
+  committer?: unknown;
+  files?: { filename: string; previous_filename?: string; additions: number; deletions: number }[];
+  [key: string]: unknown;
+}
+
+/**
+ * Trim a commit to a folder or file link: only changes inside the path, and no message or
+ * author for commits that change nothing there, since those can describe the hidden parts.
+ */
+export function scopeCommit(record: LinkRecord, c: ScopedCommit) {
+  const files = (c.files ?? []).filter((f) => inScope(record, f.filename) || (f.previous_filename !== undefined && inScope(record, f.previous_filename)));
+  const additions = files.reduce((n, f) => n + f.additions, 0);
+  const deletions = files.reduce((n, f) => n + f.deletions, 0);
+  const stats = { additions, deletions, total: additions + deletions };
+  if (files.length) return { sha: c.sha, parents: c.parents, commit: { message: c.commit.message, author: { name: c.commit.author.name, date: c.commit.author.date } }, files, stats };
+  return {
+    sha: c.sha,
+    parents: c.parents,
+    commit: { message: `This commit doesn't change ${record.path}.`, author: { name: "Hidden", date: c.commit.author.date } },
+    files,
+    stats,
+  };
 }
 
 const notInLink = (req: Request, env: Env) => fail(req, env, 404, "That isn't part of this link.");
@@ -297,18 +360,20 @@ async function serveViewer(req: Request, env: Env, fetchImpl: Fetch, record: Lin
     case "tree": {
       if (!(await refAllowed(env, fetchImpl, record, want.ref))) return notInLink(req, env);
       if (!record.path) return pass(`${base}/git/trees/${encodeURIComponent(want.ref)}?recursive=1`, isCommitSha(want.ref));
-      const data = (await treeAt(env, fetchImpl, record, want.ref))!;
-      return ok({ ...data, tree: data.tree.filter((e) => inScope(record, e.path) || (e.type === "tree" && aboveScope(record, e.path))) });
+      return ok((await treeAt(env, fetchImpl, record, want.ref))!);
     }
     case "commit": {
       if (!(await refAllowed(env, fetchImpl, record, want.ref))) return notInLink(req, env);
       if (!record.path) return pass(`${base}/commits/${encodeURIComponent(want.ref)}`);
-      type Commit = { files?: { filename: string; previous_filename?: string; additions: number; deletions: number }[] };
-      const data = await githubJson<Commit>(env, fetchImpl, `${base}/commits/${encodeURIComponent(want.ref)}`);
-      const files = (data.files ?? []).filter((f) => inScope(record, f.filename) || (f.previous_filename !== undefined && inScope(record, f.previous_filename)));
-      const additions = files.reduce((n, f) => n + f.additions, 0);
-      const deletions = files.reduce((n, f) => n + f.deletions, 0);
-      return ok({ ...data, files, stats: { additions, deletions, total: additions + deletions } });
+      // For a branch or tag, show the latest commit that touched the shared path, as GitHub does for a folder.
+      let sha = want.ref;
+      if (!isCommitSha(sha)) {
+        const q = new URLSearchParams({ sha, path: record.path, per_page: "1" });
+        const [latest] = await githubJson<{ sha: string }[]>(env, fetchImpl, `${base}/commits?${q}`);
+        if (latest) sha = latest.sha;
+      }
+      const data = await githubJson<ScopedCommit>(env, fetchImpl, `${base}/commits/${encodeURIComponent(sha)}`);
+      return ok(scopeCommit(record, data));
     }
     case "commits": {
       const sha = want.sha ?? record.ref;
@@ -396,6 +461,37 @@ async function createLink(req: Request, env: Env, fetchImpl: Fetch): Promise<Res
   return json(req, env, 201, { id, ...record });
 }
 
+// ---- per-link limits ----
+
+const DEFAULT_HOURLY = 1500;
+const hourly = new Map<string, { hour: number; count: number }>();
+
+/**
+ * A link may make LINK_LIMITER's per-minute allowance, and LINK_REQUESTS_PER_HOUR an hour.
+ * Both are approximate (Cloudflare counts per location; the hourly count lives in this
+ * Worker instance), but they stop one link from draining the token's GitHub quota for everyone.
+ * Returns the seconds to wait, or 0 if the request may go ahead.
+ */
+export async function linkThrottle(env: Env, id: string, nowMs = Date.now()): Promise<number> {
+  if (env.LINK_LIMITER && !(await env.LINK_LIMITER.limit({ key: id })).success) return 60 - Math.floor(nowMs / 1000) % 60 || 60;
+  const max = Number(env.LINK_REQUESTS_PER_HOUR) || DEFAULT_HOURLY;
+  const hour = Math.floor(nowMs / 3_600_000);
+  let slot = hourly.get(id);
+  if (!slot || slot.hour !== hour) {
+    if (hourly.size >= 1000) hourly.clear();
+    slot = { hour, count: 0 };
+    hourly.set(id, slot);
+  }
+  if (slot.count >= max) return Math.ceil(((hour + 1) * 3_600_000 - nowMs) / 1000);
+  slot.count++;
+  return 0;
+}
+
+/** For tests. */
+export function resetThrottle(): void {
+  hourly.clear();
+}
+
 /** Opening a link counts one view. Best effort: KV is eventually consistent and the free plan allows 1,000 writes a day. */
 async function countView(env: Env, id: string, record: LinkRecord): Promise<void> {
   try {
@@ -461,6 +557,12 @@ export async function handle(req: Request, env: Env, fetchImpl: Fetch = (i, init
     }
     const want = parseViewerRequest(record, rest, url.searchParams);
     if (!want) return fail(req, env, 404, "Not found.");
+    const wait = await linkThrottle(env, parts[1]);
+    if (wait) {
+      const res = fail(req, env, 429, "This link is being used heavily. Keyhole will try again shortly.");
+      res.headers.set("Retry-After", String(wait));
+      return res;
+    }
     return serveViewerSafely(req, env, fetchImpl, record, want);
   }
 

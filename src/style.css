@@ -177,7 +177,7 @@ section h2 { margin-top: 36px; font-size: 20px; }
 }
 .layout { display: grid; grid-template-columns: 290px minmax(0, 1fr); min-height: calc(100vh - 53px); }
 @media (max-width: 800px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .sidebar { position: static !important; max-height: 40vh !important; border-right: 0 !important; border-bottom: 1px solid var(--line); }
 }
 .sidebar {
@@ -344,3 +344,14 @@ a + .tour-reader { margin-top: 12px; }
 .diff-line.hunk { background: var(--info-soft); color: var(--info); }
 .diff-note { padding: 10px 14px; margin: 0; }
 .scope-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.external-images { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; font-size: 13px; color: var(--muted); background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; }
+.submodule { padding: 14px 18px; }
+.submodule p { margin: 0 0 8px; }
+
+/* Search inside files */
+.search-box { width: 100%; max-width: 520px; margin: 0 0 10px; }
+.search-hit { margin-top: 12px; }
+.search-lines { padding: 4px 0; overflow-x: auto; }
+.search-line { display: flex; gap: 12px; padding: 1px 14px; font: 12.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+.search-ln { color: var(--muted); min-width: 3ch; text-align: right; user-select: none; }
+.search-line mark { background: var(--warn-soft, #f6e7b8); color: var(--ink); border-radius: 2px; }

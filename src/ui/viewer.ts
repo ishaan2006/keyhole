@@ -9,10 +9,15 @@ import {
   languageFor,
   listDir,
   looksBinary,
+  isSearchable,
   MAX_PREVIEW_BYTES,
+  parseGitmodules,
+  parseLfsPointer,
+  searchText,
+  submoduleWebUrl,
 } from "../files";
 import { COMMITS_PER_PAGE, GitHubClient, GitHubError, type CommitDiff, type CommitInfo, type RepoInfo, type RepoReader, type TreeEntry } from "../github";
-import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, shareHash, WrongPassphraseError, type Share, type ShareView } from "../link";
+import { decodeServerShare, decodeShare, isEncrypted, isServerLink, LinkError, MAX_SEARCH, shareHash, WrongPassphraseError, type Share, type ShareView } from "../link";
 import { brand, logo, notice, SERVERS, spinner } from "./common";
 import { renderMarkdown } from "./markdown";
 import { decodeSnapshotLink, downloadSnapshot, isSnapshotLink, openSnapshot, SnapshotReader } from "../snapshot";
@@ -220,6 +225,7 @@ function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: n
     return;
   }
   const page = view?.kind === "history" ? renderHistory(content, s, path)
+    : view?.kind === "search" ? renderSearch(content, s, path, view.q)
     : view?.kind === "commit" ? renderCommit(content, s, view.sha)
     : renderPath(content, s, path);
   page.catch((e) => {
@@ -320,10 +326,18 @@ function renderSidebar(s: Session, current: string) {
   });
   draw();
 
+  // Search inside files, within the folder being viewed.
+  const here = s.byPath.get(current)?.type === "tree" ? current : current.split("/").slice(0, -1).join("/");
+  const search = h("input", { type: "search", placeholder: here ? `Search in ${here.split("/").pop()}/` : "Search in files", "aria-label": "Search inside files", class: "filter", maxlength: String(MAX_SEARCH) });
+  search.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && search.value.trim()) location.hash = shareHash(s.payload, here, s.ref, { kind: "search", q: search.value.trim() });
+  });
+
   return h(
     "aside",
     { class: "sidebar" },
     filter,
+    search,
     treeEl,
     s.truncated ? notice("warn", "This repo is very large, so GitHub returned only part of the file list.") : null,
   );
@@ -367,10 +381,7 @@ async function renderPath(el: HTMLElement, s: Session, path: string) {
     return;
   }
   if (!entry || entry.type === "tree") return renderDir(el, s, path);
-  if (entry.type === "commit") {
-    el.append(notice("info", "This is a git submodule, which points to another repository. Keyhole can't open it with this link."));
-    return;
-  }
+  if (entry.type === "commit") return renderSubmodule(el, s, entry);
   if (isTourPath(path)) {
     const tour = await openTourFile(s.client, entry, s.ref);
     el.append(h("a", {href: shareHash(s.payload, "", s.ref)}, "All tours"), tourReader(tour, tourSources(s.client), stop => shareHash(s.payload, stop.file, tour.commit)), tourEditor(s.client, tour.commit, tour).element);
@@ -444,11 +455,32 @@ async function renderDir(el: HTMLElement, s: Session, dir: string) {
   }
 }
 
+async function renderSubmodule(el: HTMLElement, s: Session, entry: TreeEntry) {
+  const modules = s.byPath.get(".gitmodules");
+  let url: string | undefined;
+  if (modules?.type === "blob") {
+    try {
+      url = parseGitmodules(new TextDecoder().decode(await s.client.getBlob(modules.sha, s.ref))).get(entry.path);
+    } catch {
+      // Not readable through this link; show what we know.
+    }
+  }
+  const web = url ? submoduleWebUrl(url) : undefined;
+  el.append(h("article", { class: "file-view" },
+    h("div", { class: "file-head" }, h("strong", null, entry.path.split("/").pop()!), h("span", { class: "muted small" }, "submodule")),
+    h("div", { class: "file-body submodule" },
+      h("p", null, "A git submodule: this folder is another repository, pinned at commit ", h("code", null, entry.sha.slice(0, 7)), "."),
+      url ? h("p", null, "Repository: ", web ? h("a", { href: web, target: "_blank", rel: "noopener noreferrer" }, url) : h("code", null, url)) : null,
+      h("p", { class: "muted small" }, "This link shares one repository, so Keyhole can't open the submodule's files. If it's private, its owner needs to share it separately."),
+    )));
+}
+
 async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
   const name = f.path.split("/").pop()!;
   const dl = h("button", { type: "button", class: "btn btn-sm" }, "Download");
   const history = s.client.hasHistory === false ? null : h("a", { href: shareHash(s.payload, f.path, s.ref, { kind: "history" }), class: "btn btn-sm" }, "History");
-  const head = h("div", { class: "file-head" }, h("strong", null, name), f.size !== undefined ? h("span", { class: "muted" }, formatBytes(f.size)) : null, h("span", { class: "spacer" }), history, dl);
+  const size = h("span", { class: "muted" }, f.size !== undefined ? formatBytes(f.size) : "");
+  const head = h("div", { class: "file-head" }, h("strong", null, name), size, h("span", { class: "spacer" }), history, dl);
   const body = h("div", { class: "file-body" }, spinner());
   el.append(h("article", { class: "file-view" }, head, body));
 
@@ -462,6 +494,14 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry) {
   const bytes = await s.client.getBlob(f.sha, s.ref);
   dl.addEventListener("click", () => downloadBytes(bytes, name));
   clear(body);
+
+  const lfs = parseLfsPointer(bytes);
+  if (lfs) {
+    size.textContent = `${formatBytes(lfs.size)} · Git LFS`;
+    body.append(notice("info", `This file is stored with Git LFS (${formatBytes(lfs.size)}). GitHub's API only serves its pointer, so Keyhole can't show or download the real file.`));
+    dl.remove();
+    return;
+  }
 
   const img = imageMime(f.path);
   if (img) {
@@ -548,6 +588,83 @@ function historyItem(s: Session, c: CommitInfo) {
     h("a", { href: shareHash(s.payload, "", s.ref, { kind: "commit", sha: c.sha }), class: "history-msg" }, c.message || "(no message)"),
     h("div", { class: "muted small" }, c.author, " · ", relativeTime(Date.parse(c.date) / 1000), " · ", h("code", null, c.sha.slice(0, 7))),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Search inside files
+
+const SEARCH_MAX_FILES = 3000;
+const SEARCH_MAX_BYTES = 40 * 1024 * 1024;
+const SEARCH_MAX_RESULTS = 1000;
+
+async function renderSearch(el: HTMLElement, s: Session, dir: string, q: string) {
+  const prefix = dir ? `${dir}/` : "";
+  const input = h("input", { type: "search", value: q, class: "filter search-box", "aria-label": "Search inside files", maxlength: String(MAX_SEARCH) });
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && input.value.trim()) location.hash = shareHash(s.payload, dir, s.ref, { kind: "search", q: input.value.trim() });
+  });
+  el.append(breadcrumbs(s, dir), h("h2", { class: "page-title" }, "Search", h("span", { class: "muted small" }, ` in ${dir || s.repo.fullName.split("/")[1]} on ${shortRef(s.ref)}`)), input);
+
+  let files = s.tree.filter((e) => e.path.startsWith(prefix) && isSearchable(e));
+  const skipped: string[] = [];
+  let bytes = 0;
+  files = files.filter((f, i) => {
+    bytes += f.size ?? 0;
+    if (i < SEARCH_MAX_FILES && bytes <= SEARCH_MAX_BYTES) return true;
+    skipped.push(f.path);
+    return false;
+  });
+  const status = h("p", { class: "muted small", "aria-live": "polite" });
+  const results = h("div", { class: "search-results" });
+  el.append(status, results);
+  if (skipped.length) el.insertBefore(notice("info", `This folder is large, so ${skipped.length} files were left out. Search a smaller folder to include them.`), status);
+  if (s.client.hasHistory !== false && files.length > 50) {
+    el.insertBefore(h("p", { class: "muted small" }, "Search downloads each file once and reuses it for later searches in this tab."), status);
+  }
+
+  let done = 0;
+  let found = 0;
+  let matchedFiles = 0;
+  const queue = [...files];
+  const update = () => {
+    status.textContent = done < files.length
+      ? `Searching ${done} of ${files.length} files…`
+      : !found ? `No matches in ${files.length} ${files.length === 1 ? "file" : "files"}.`
+      : `${found >= SEARCH_MAX_RESULTS ? `First ${found}` : found} ${found === 1 ? "match" : "matches"} in ${matchedFiles} of ${files.length} ${files.length === 1 ? "file" : "files"}.`;
+  };
+  update();
+  const decoder = new TextDecoder();
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let f = queue.shift(); f && el.isConnected && found < SEARCH_MAX_RESULTS; f = queue.shift()) {
+      try {
+        const data = await s.client.getBlob(f.sha, s.ref);
+        if (!looksBinary(data)) {
+          const hits = searchText(decoder.decode(data), q, Math.min(20, SEARCH_MAX_RESULTS - found));
+          if (hits.length) {
+            found += hits.length;
+            matchedFiles++;
+            results.append(searchHit(s, f.path, hits));
+          }
+        }
+      } catch (e) {
+        // A throttled or failing file shouldn't stop the search; say so once.
+        if (!el.querySelector(".search-error")) el.insertBefore(h("div", { class: "search-error" }, notice("warn", `Some files couldn't be searched: ${e instanceof Error ? e.message : String(e)}`)), status);
+      }
+      done++;
+      update();
+    }
+  }));
+  done = files.length;
+  update();
+}
+
+function searchHit(s: Session, path: string, hits: ReturnType<typeof searchText>) {
+  const rows = hits.map((m) => h("div", { class: "search-line" },
+    h("span", { class: "search-ln" }, String(m.line)),
+    h("code", null, m.text.slice(0, m.start), h("mark", null, m.text.slice(m.start, m.end)), m.text.slice(m.end))));
+  return h("article", { class: "file-view search-hit" },
+    h("div", { class: "file-head" }, h("a", { href: shareHash(s.payload, path, s.ref) }, h("strong", null, path))),
+    h("div", { class: "search-lines" }, ...rows));
 }
 
 const shortRef = (ref: string) => (/^[0-9a-f]{40}$/.test(ref) ? ref.slice(0, 7) : ref);

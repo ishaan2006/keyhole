@@ -32,9 +32,10 @@ src/
     snapshot.ts  owner page for snapshot links
     highlight.ts highlight.js, loaded on first use
     markdown.ts  sanitized Markdown rendering, shared by share links and tours
-    viewer.ts    viewer: tree, README, code, images, PDFs, ZIP, history and diffs
+    viewer.ts    viewer: tree, README, code, images, PDFs, ZIP, history, diffs, search, LFS and submodule notes
   style.css      light/dark theme, no external fonts
 worker/src/     optional Keyhole server (Cloudflare Worker, unit-tested)
+e2e/            Playwright browser tests against a fake GitHub (desktop and phone)
 vite.config.ts   build + CSP injection
 tests/           vitest
 ```
@@ -48,6 +49,7 @@ tests/           vitest
 | Download ZIP | 1 per file (capped at 3,000 files) |
 | History page | 1 per 30 commits |
 | Commit diff | 1 |
+| Search | 1 per text file under 512 KB in the folder (at most 3,000 files / 40 MB), cached for the tab |
 | Snapshot link | 1 gist read, anonymous; everything else is in memory |
 
 The recursive tree endpoint returns up to 100,000 entries; beyond that Keyhole shows a "truncated" notice.

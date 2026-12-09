@@ -12,14 +12,15 @@ Thanks for helping. Keyhole is small on purpose, so please keep these in mind:
 ```bash
 npm install
 npm run dev
-npm test
+npm test            # unit tests
+npm run test:e2e    # browser tests (needs Google Chrome installed)
 npm run build && npm run preview   # check the production build with the real CSP
 ```
 
 ## Pull requests
 
 - One topic per PR, with a short description of the user-facing change.
-- Add or update tests in `tests/` for logic in `link.ts`, `files.ts` or `github.ts`.
+- Add or update tests in `tests/` for logic in `link.ts`, `files.ts`, `github.ts`, `snapshot.ts` or the Worker, and in `e2e/` for anything a viewer sees. The browser tests run against a fake GitHub (`e2e/fake-github.ts`), so they never touch the network.
 - Run `npm run build`; it typechecks first.
 
 Good first issues: commit history view, branch in the URL, lazy-loading highlight.js, keyboard navigation in the file tree.

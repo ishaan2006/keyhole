@@ -236,7 +236,9 @@ export type Route =
   | { kind: "share"; payload: string; path: string; ref?: string; tourNumber?: number; view?: ShareView };
 
 /** A page inside a share other than a file or folder. */
-export type ShareView = { kind: "history" } | { kind: "commit"; sha: string };
+export type ShareView = { kind: "history" } | { kind: "commit"; sha: string } | { kind: "search"; q: string };
+
+export const MAX_SEARCH = 200;
 
 const COMMIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
@@ -265,6 +267,7 @@ export function parseHash(hash: string): Route {
     const commit = params.get("commit");
     if (commit && COMMIT_SHA.test(commit)) route.view = { kind: "commit", sha: commit };
     else if (params.has("history")) route.view = { kind: "history" };
+    else if (params.get("search")?.trim()) route.view = { kind: "search", q: params.get("search")!.slice(0, MAX_SEARCH) };
     return route;
   }
   return { kind: "home" };
@@ -273,7 +276,7 @@ export function parseHash(hash: string): Route {
 export function shareHash(payload: string, path = "", ref?: string, view?: ShareView): string {
   const p = path.split("/").filter(Boolean).map(encodeURIComponent).join("/");
   const branch = ref ? `/@${encodeURIComponent(ref)}` : "";
-  const suffix = !view ? "" : view.kind === "history" ? "?history" : `?commit=${view.sha}`;
+  const suffix = !view ? "" : view.kind === "history" ? "?history" : view.kind === "commit" ? `?commit=${view.sha}` : `?search=${encodeURIComponent(view.q)}`;
   return `#/s/${payload}${branch}${p ? "/" + p : ""}${suffix}`;
 }
 

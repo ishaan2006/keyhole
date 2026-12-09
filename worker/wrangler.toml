@@ -11,6 +11,18 @@ id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
 [vars]
 # Origins of your Keyhole site, comma-separated. Scheme and host only, no path.
 ALLOWED_ORIGINS = "https://YOUR-GITHUB-USERNAME.github.io"
+# GitHub requests one link may cause per hour (approximate). The token allows 5,000 in total.
+LINK_REQUESTS_PER_HOUR = "1500"
+
+# Requests one link may make per minute (approximate, per Cloudflare location).
+# namespace_id is any integer that's unique within your Cloudflare account.
+[[ratelimits]]
+name = "LINK_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
 
 # Secrets (never put these in this file):
 #   npx wrangler secret put GITHUB_TOKEN   fine-grained, read-only Contents, only the repos you want to share

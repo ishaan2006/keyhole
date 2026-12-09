@@ -162,3 +162,11 @@ describe("history and commit routes", () => {
     expect(parseHash("#/snapshot")).toEqual({ kind: "snapshot" });
   });
 });
+
+describe("search route", () => {
+  it("round-trips a search query", () => {
+    const hash = shareHash("p.abc", "src", "main", { kind: "search", q: "a&b #c?" });
+    expect(parseHash(hash)).toMatchObject({ path: "src", ref: "main", view: { kind: "search", q: "a&b #c?" } });
+    expect(parseHash("#/s/p.abc?search=")).not.toHaveProperty("view");
+  });
+});
