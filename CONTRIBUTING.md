@@ -15,6 +15,7 @@ npm run dev
 npm test            # unit tests
 npm run test:e2e    # browser tests (needs Google Chrome installed)
 npm run build && npm run preview   # check the production build with the real CSP
+npm run setup:server -- --check    # if you run a Keyhole server: what's set up
 ```
 
 ## Pull requests

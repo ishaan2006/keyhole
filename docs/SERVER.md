@@ -21,7 +21,35 @@ https://you.github.io/keyhole/#/s/k.<server URL + link ID>
 
 The Worker only forwards six read-only GitHub requests (repo, branches, tree, commit, commit list, blob) for the one repository each link names. It never returns the token, and only your Keyhole site's origin may call it from a browser.
 
-## Set it up (about 15 minutes)
+## Quick setup (one command, about 5 minutes)
+
+You need Git, Node 22+, a free [Cloudflare account](https://dash.cloudflare.com/sign-up), and your own Keyhole copy on GitHub Pages ([Host your own](../README.md#host-your-own-copy-free-about-2-minutes)). From a clone of your copy:
+
+```bash
+npm install
+npm run setup:server
+```
+
+The setup:
+
+1. signs you in to Cloudflare (in your browser), creates the link storage and fills in `wrangler.toml`,
+2. deploys the Worker,
+3. creates an admin key, saves it on the Worker and copies it to your clipboard for your password manager,
+4. creates a **GitHub App** through GitHub's [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest): your browser opens GitHub with the App filled in (Contents: Read-only, no webhook), you click **Create**, and the App's private key goes straight to the Worker without being shown or saved on your computer. Then you pick the repositories it may read,
+5. with the [GitHub CLI](https://cli.github.com/) signed in, sets `KEYHOLE_SERVER_URL` on your repository (and turns on Pages if needed) and rebuilds your site. Without it, it opens the page where you add the variable yourself,
+6. checks that the server answers.
+
+Run it again any time: it skips what's done, so it also finishes an interrupted setup or repairs a broken one. Other options:
+
+```bash
+npm run setup:server -- --check           # report what's set up, change nothing
+npm run setup:server -- --new-admin-key   # replace the admin key
+npm run setup:server -- --new-app         # create a new GitHub App and switch to it
+```
+
+The `#/server` page shows the same steps, with the commands ready to copy. If you'd rather see every step, follow the manual setup below.
+
+## Manual setup (about 15 minutes)
 
 You need a [Cloudflare account](https://dash.cloudflare.com/sign-up) (the free plan is enough), Node 22+, and your own Keyhole copy on GitHub Pages ([Host your own](../README.md#host-your-own-copy-free-about-2-minutes)). Run the commands from your Keyhole checkout.
 
@@ -87,7 +115,7 @@ Each time a link is opened, the Worker adds one to a counter in KV and shows it 
 
 If your server already runs on `GITHUB_TOKEN`, `#/server` says so after you connect. To switch:
 
-1. Do step 1 of [Set it up](#set-it-up-about-15-minutes): create the App, generate its key, and install it on the repos your links use.
+1. Run `npm run setup:server` and answer yes to creating a GitHub App; it offers to remove the old token at the end. Or, by hand: do step 1 of the [manual setup](#manual-setup-about-15-minutes): create the App, generate its key, and install it on the repos your links use.
 2. In `worker/`, run the `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` lines from step 2, then `npx wrangler deploy`. If both credentials are set, the App wins, so your links switch over immediately.
 3. Reconnect on `#/server` and open one of your links. If it says the App "isn't installed" on a repository, add that repository to the App's installation.
 4. Clean up: run `npx wrangler secret delete GITHUB_TOKEN`, delete the token at <https://github.com/settings/personal-access-tokens>, and put the `.pem` file in your password manager or delete it.

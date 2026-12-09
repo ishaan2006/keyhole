@@ -100,7 +100,7 @@ By default there is no Keyhole server. The link itself carries the credential, i
 | What the link holds | A read-only token, optionally passphrase-encrypted | A server URL and a random ID | A gist ID and an encryption key |
 | Viewers see | The live repo, every branch and its history | The live repo, optionally only one branch or folder | One frozen revision, no history |
 | Revoke | Delete the token (ends every link made from it) | Each link on its own | Delete the gist |
-| Something to run | Nothing | A free Cloudflare Worker of your own | Nothing |
+| Something to run | Nothing | A free Cloudflare Worker of your own (`npm run setup:server`) | Nothing |
 | Make one at | [`#/new`](https://ishaan2006.github.io/keyhole/#/new) | `#/server` on your own copy | [`#/snapshot`](https://ishaan2006.github.io/keyhole/#/snapshot) |
 
 Server links work with a **GitHub App**, so the server itself only ever holds tokens that last an hour and reach one repository each.
@@ -132,7 +132,7 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 - **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`). The first load is about 70 kB gzipped; the syntax highlighter (about 52 kB) loads when the first code file opens.
 - **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
 - **A versioned link format.** `p.` (plain), `e.` (passphrase), `k.` (server) and `z.` (snapshot) links share one router, so new modes never break old links.
-- **Tested.** 103 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation and the server's access, scoping and rate-limit rules, and the GitHub App signing. 30 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
+- **Tested.** 113 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation, the server's access, scoping and rate-limit rules, the GitHub App signing, and the setup command. 31 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
 - **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
 
 ## Quick start
@@ -141,8 +141,8 @@ Keyhole hands a credential to whoever holds the link, so the security model is t
 git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
-npm test           # 103 unit tests
-npm run test:e2e   # 30 browser tests (uses your installed Google Chrome)
+npm test           # 113 unit tests
+npm run test:e2e   # 31 browser tests (uses your installed Google Chrome)
 npm run build      # static site in dist/
 ```
 
@@ -156,7 +156,7 @@ Keyhole is designed to run **from your own account**, so your tokens only ever r
 
 Any static host works (Cloudflare Pages, Netlify, your own server). Set `KEYHOLE_BASE` to the path it's served from.
 
-Token links and snapshot links work right away. For server links, deploy the Worker and set one repository variable: see [docs/SERVER.md](docs/SERVER.md) (about 15 minutes).
+Token links and snapshot links work right away. For server links, run `npm install && npm run setup:server` in a clone of your copy: it deploys the Worker, creates a read-only GitHub App and connects your site, asking a few questions along the way (about 5 minutes). Details are in [docs/SERVER.md](docs/SERVER.md).
 
 ## Write a guided tour
 

@@ -179,6 +179,16 @@ test.describe("viewer", () => {
     await expect(create).toHaveAttribute("href", /webhook_active=false/);
   });
 
+  test("server page guides a new owner through setup", async ({ page }) => {
+    await page.goto("#/server");
+    await page.getByText("Set up your own Keyhole server").click();
+    await page.getByLabel("Your GitHub username").fill("octo-cat");
+    const cmd = page.locator(".cmd pre");
+    await expect(cmd).toContainText("git clone https://github.com/octo-cat/keyhole.git");
+    await expect(cmd).toContainText("npm run setup:server");
+    await expect(page.getByRole("link", { name: "Fork it" })).toHaveAttribute("href", /\/fork$/);
+  });
+
   test("snapshot link opens from the encrypted gist, without history", async ({ page }) => {
     await fakes(page);
     await page.goto(`#/s/${snapshot.payload}`);

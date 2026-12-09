@@ -18,6 +18,39 @@ interface ServerLink {
 
 class ServerError extends Error {}
 
+/** Step-by-step setup of a new server, built around `npm run setup:server`. */
+function setupGuide(open: boolean, docs: HTMLElement): HTMLDetailsElement {
+  const user = h("input", { id: "setup-user", type: "text", autocomplete: "off", spellcheck: "false", placeholder: "your-username" });
+  const repoName = REPO.split("/")[1] ?? "keyhole";
+  const commands = () => {
+    const who = user.value.trim().replace(/[^\w-]/g, "") || "YOUR-USERNAME";
+    return `git clone https://github.com/${who}/${repoName}.git\ncd ${repoName}\nnpm install\nnpm run setup:server`;
+  };
+  const code = h("code", null, commands());
+  const copy = h("button", { type: "button", class: "btn copy-cmd" }, "Copy");
+  copy.addEventListener("click", async () => {
+    copy.textContent = (await copyText(commands())) ? "Copied" : "Select and copy";
+    setTimeout(() => (copy.textContent = "Copy"), 2000);
+  });
+  user.addEventListener("input", () => (code.textContent = commands()));
+  const ext = (href: string, text: string) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, text);
+  const details = h("details", { class: "setup-guide" },
+    h("summary", null, open ? "Set up your Keyhole server" : "Set up your own Keyhole server"),
+    h("p", { class: "muted small" }, "You need Git, ", ext("https://nodejs.org/", "Node 22 or newer"), " and a free ", ext("https://dash.cloudflare.com/sign-up", "Cloudflare account"), ". With the ", ext("https://cli.github.com/", "GitHub CLI"), " signed in, the setup also connects your site for you."),
+    h("ol", { class: "steps" },
+      h("li", null, h("strong", null, "Get your own copy of Keyhole. "), ext(`${REPO_URL}/fork`, "Fork it"), ", then in your fork open ", h("strong", null, "Settings → Pages"), " and set ", h("strong", null, "Source"), " to ", h("strong", null, "GitHub Actions"), ". Your copy goes live at ", h("code", null, "https://<you>.github.io/" + repoName + "/"), "."),
+      h("li", null, h("strong", null, "Run the setup in a terminal. "),
+        field("Your GitHub username", user),
+        h("div", { class: "cmd" }, h("pre", null, code), copy)),
+      h("li", null, h("strong", null, "Answer its questions. "), "It opens your browser twice: once to sign in to Cloudflare, and once to create a GitHub App that can only read the repositories you pick. The App's key goes straight to your server; it's never shown or saved on your computer. It finishes by copying your new admin key to the clipboard, for your password manager."),
+      h("li", null, h("strong", null, "Open ", h("code", null, "#/server"), " on your copy"), " and connect with the admin key."),
+    ),
+    h("p", { class: "muted small" }, "Run ", h("code", null, "npm run setup:server -- --check"), " any time to see what's set up, or run the setup again to finish or repair it. Prefer doing it by hand? ", docs, "."),
+  );
+  details.open = open;
+  return details;
+}
+
 /** GitHub's App registration form, pre-filled with the only permission Keyhole needs (docs/SERVER.md). */
 function newAppUrl(): string {
   const q = new URLSearchParams({
@@ -34,7 +67,7 @@ function newAppUrl(): string {
 /** Owner page for a Keyhole server: links hold only an ID, and the GitHub credential stays on the server. */
 export function renderServer(root: HTMLElement): void {
   document.title = "Share through your server · Keyhole";
-  const docs = h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md`, target: "_blank", rel: "noopener noreferrer" }, "set up a Keyhole server");
+  const docs = h("a", { href: `${REPO_URL}/blob/main/docs/SERVER.md`, target: "_blank", rel: "noopener noreferrer" }, "Follow the manual guide");
 
   const main = h("main", { class: "page create" },
     h("h1", null, "Share without the token in the link"),
@@ -43,8 +76,8 @@ export function renderServer(root: HTMLElement): void {
   root.append(h("header", { class: "topbar" }, brand()), main);
 
   if (!SERVERS.length) {
-    main.append(notice("info", "This copy of Keyhole isn't connected to a server yet. First ", docs, ", then set its URL as the KEYHOLE_SERVER_URL variable of your Keyhole repository and redeploy."),
-      h("p", null, h("a", { href: "#/new" }, "Create a regular share link instead")));
+    main.append(notice("info", "This copy of Keyhole isn't connected to a server yet. Set one up below (about 5 minutes), or ", h("a", { href: "#/new" }, "create a regular share link"), " instead."),
+      setupGuide(true, docs));
     return;
   }
 
@@ -234,6 +267,7 @@ export function renderServer(root: HTMLElement): void {
       h("div", { class: "actions" }, connectBtn), connectOut,
     ),
     manage,
+    setupGuide(false, docs),
   );
   keyInput.addEventListener("keydown", (e) => { if (e.key === "Enter") connectBtn.click(); });
   keyInput.focus();

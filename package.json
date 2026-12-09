@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run --dir tests",
     "typecheck": "tsc --noEmit",
+    "setup:server": "node scripts/setup-server.mjs",
     "tour:check": "node --experimental-strip-types scripts/check-tour.mjs",
     "test:e2e": "playwright test"
   },

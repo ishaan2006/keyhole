@@ -43,7 +43,9 @@ src/
 public/
   tour-frame.html   static, credential-free bridge for sandboxed tour HTML
   tour.schema.json  JSON Schema for tour files
-scripts/check-tour.mjs   tour validator (npm run tour:check)
+scripts/
+  check-tour.mjs      tour validator (npm run tour:check)
+  setup-server.mjs    guided server setup (npm run setup:server); logic in setup-lib.mjs (unit-tested)
 worker/
   src/index.ts      optional Keyhole server (Cloudflare Worker, unit-tested)
   src/github-app.ts GitHub App JWTs and installation tokens (unit-tested)
