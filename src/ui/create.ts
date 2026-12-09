@@ -111,7 +111,9 @@ export function renderCreate(root: HTMLElement): void {
       if (exp) {
         msgs.push(notice("info", `The token, and the link, stop working ${relativeTime(exp)} (${new Date(exp * 1000).toLocaleDateString()}).`));
       } else {
-        msgs.push(notice("warn", "This token never expires. The link will keep working until you delete the token."));
+        // GitHub may not expose the expiry header to browsers (CORS), so a
+        // missing value is not proof that the token never expires.
+        msgs.push(notice("info", "Keyhole couldn't read this token's expiry from GitHub. The link stops working when the token does, so check the date on GitHub's token page."));
       }
       checkOut.append(...msgs);
 
