@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link lab: build a Keyhole link and see who can read it</title>
+<!-- Mirrors src/link.ts (p., e., k.) and src/snapshot.ts (z.). Every link below is built for real with the
+     same wire format and Web Crypto calls. The token is a placeholder, never a real credential. -->
+<style>
+:root{
+  --bg:#fbfaf7;--panel:#fff;--ink:#1d1b16;--muted:#6b665c;--line:#e6e2d8;--soft:#f3f0e8;
+  --accent:#b4781e;--accent-ink:#fff;--accent-soft:#fbf1df;
+  --ok:#1f7a4d;--ok-soft:#e6f4ec;--err:#b42318;--err-soft:#fdecea;--info:#2b5c8a;--info-soft:#e8f0f8;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  color-scheme:light dark;font:13.5px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#15140f;--panel:#1c1b16;--ink:#ece8dd;--muted:#a39e90;--line:#34322a;--soft:#24221c;
+  --accent:#e0a243;--accent-ink:#1a1408;--accent-soft:#3a2e17;
+  --ok:#5cc792;--ok-soft:#16301f;--err:#f08b80;--err-soft:#3a1c18;--info:#8ab8e6;--info-soft:#1a2a3a;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:14px 16px 18px;background:var(--bg);color:var(--ink)}
+h1{font-size:15px;margin:0 0 2px;letter-spacing:-.2px}
+h2{font-size:12px;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+p{margin:0}
+.sub{color:var(--muted);margin:0 0 12px;font-size:12.5px}
+.muted{color:var(--muted)}
+.mono{font-family:var(--mono);font-size:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.ok{color:var(--ok);background:var(--ok-soft)}
+.bad{color:var(--err);background:var(--err-soft)}
+.warn{color:var(--accent);background:var(--accent-soft)}
+.info{color:var(--info);background:var(--info-soft)}
+pre{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all}
+.note{margin-top:8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;font-size:12.5px}
+
+.url{font:12px/1.55 var(--mono);word-break:break-all;margin-top:6px}
+.url .host{color:var(--muted)}
+.url .pre{color:var(--accent);font-weight:700}
+.url .frag{background:var(--accent-soft);border-radius:3px}
+.bytes{display:flex;height:22px;border-radius:6px;overflow:hidden;margin-top:8px;font:10.5px var(--mono)}
+.bytes span{display:flex;align-items:center;justify-content:center;color:#fff;white-space:nowrap;overflow:hidden;padding:0 4px}
+.who b{display:block;font-size:12.5px;margin-bottom:3px}
+.who p{font-size:12.5px}
+.who .chip{margin-bottom:6px}
+#out{margin-top:8px;max-height:150px;overflow:auto}
+.fieldrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.fieldrow input{width:170px}
+</style></head><body>
+<h1>Build a Keyhole link, then see who can read it</h1>
+<p class="sub">Each link is made here for real, with the same format and crypto as Keyhole. The token is a fake.</p>
+
+<div class="row" role="tablist" aria-label="Kind of link">
+  <button data-kind="p" class="on" role="tab">Token link <span class="mono">p.</span></button>
+  <button data-kind="e" role="tab">+ Passphrase <span class="mono">e.</span></button>
+  <button data-kind="k" role="tab">Server link <span class="mono">k.</span></button>
+  <button data-kind="z" role="tab">Snapshot <span class="mono">z.</span></button>
+</div>
+
+<div class="card" style="margin-top:10px">
+  <div class="row" style="justify-content:space-between"><b id="what"></b><span id="len" class="muted mono"></span></div>
+  <div class="url" id="url" aria-live="polite"></div>
+  <div id="layout"></div>
+  <div class="fieldrow" id="passrow" hidden>
+    <label for="pass" class="muted">Owner's passphrase</label><input id="pass" value="correct horse battery">
+    <button id="reseal">Seal again</button><span id="timing" class="muted"></span>
+  </div>
+</div>
+
+<h2>Who learns what</h2>
+<div class="grid3 who">
+  <div class="card"><span class="chip ok">sees nothing</span><b>The site's host</b><p id="w-host"></p></div>
+  <div class="card"><span class="chip" id="c-gh"></span><b>GitHub</b><p id="w-gh"></p></div>
+  <div class="card"><span class="chip" id="c-hold"></span><b>Anyone holding the link</b><p id="w-hold"></p></div>
+</div>
+<p class="note" id="revoke"></p>
+
+<h2>Open it as the viewer would</h2>
+<div class="row" id="viewrow">
+  <button id="open">Decode the link</button>
+  <span id="erow" hidden class="row"><input id="guess" value="wrong guess" aria-label="Passphrase to try" style="width:140px"><button id="try">Try passphrase</button><button id="tamper">Change one character, then decrypt</button></span>
+</div>
+<div class="card" id="out" hidden><pre id="outText"></pre></div>
+
+<script>
+const enc = new TextEncoder(), dec = new TextDecoder();
+const SITE = "https://ishaan2006.github.io/keyhole/";
+const TOKEN = "github_pat_11DEMO00000000000000000_thisIsAPlaceholderTokenForTheTourNotARealCredential";
+const PBKDF2_ITERATIONS = 600000, SALT_LEN = 16, IV_LEN = 12;
+
+function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function unb64u(s) { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const hex = n => Array.from(rand(n), b => b.toString(16).padStart(2, "0")).join("");
+
+// The compact wire object src/link.ts puts in a token link.
+const wire = { v: 1, o: "acme", r: "thesis", t: TOKEN, b: "main", c: Math.floor(Date.now() / 1000) };
+
+async function deriveKey(passphrase, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(passphrase), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: PBKDF2_ITERATIONS }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+const KINDS = {
+  p: { what: "A read-only token, base64url-encoded into the fragment",
+    host: "Serves the page. Browsers never send the part after #, so the token never reaches it.",
+    gh: ["sees the token", "warn"], ghText: "Gets the token on each API call and enforces it: one repo, read-only, with an expiry.",
+    hold: ["can read the repo", "bad"], holdText: "The link is the key. Anyone it reaches can read until the token expires or is deleted.",
+    revoke: "Revoke: delete the token on GitHub. Every link made from it stops working at once." },
+  e: { what: "The same JSON, sealed with AES-256-GCM under a key from your passphrase",
+    host: "Serves the page. It never sees the fragment, and the fragment is ciphertext anyway.",
+    gh: ["sees the token", "warn"], ghText: "Gets the token only after a viewer types the passphrase and the browser decrypts it.",
+    hold: ["needs the passphrase", "ok"], holdText: "A forwarded link alone is ciphertext. Each wrong guess costs 600,000 PBKDF2 rounds.",
+    revoke: "Revoke: delete the token on GitHub. The passphrase protects the link; it doesn't replace revocation." },
+  k: { what: "Only your server's address and a random 128-bit link ID",
+    host: "Serves the page. It never sees the fragment.",
+    gh: ["sees your server", "info"], ghText: "Sees requests from your Worker, made with a 1-hour App token for one repo. Nothing from the link.",
+    hold: ["gets what you allow", "ok"], holdText: "Can read what your server allows for this ID: one repo, optionally one branch or folder, rate-limited.",
+    revoke: "Revoke: delete this one link ID on your server. Other links keep working." },
+  z: { what: "A secret gist ID plus the AES-256 key for one frozen revision",
+    host: "Serves the page. It never sees the fragment, which is where the key lives.",
+    gh: ["sees ciphertext", "ok"], ghText: "Stores the encrypted ZIP as a secret gist. It never gets the key, and no token is involved.",
+    hold: ["reads one revision", "warn"], holdText: "Can open exactly one frozen revision, with no history and no live updates.",
+    revoke: "Revoke: delete the gist. The key in the link then points at nothing." },
+};
+
+let kind = "p", payload = "", eParts = null;
+const $ = id => document.getElementById(id);
+
+async function build() {
+  const json = enc.encode(JSON.stringify(wire));
+  $("timing").textContent = "";
+  eParts = null;
+  if (kind === "p") payload = "p." + b64u(json);
+  if (kind === "e") {
+    $("timing").textContent = "Deriving key…";
+    const salt = rand(SALT_LEN), iv = rand(IV_LEN), t0 = performance.now();
+    const key = await deriveKey($("pass").value, salt);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, json));
+    const out = new Uint8Array(1 + SALT_LEN + IV_LEN + ct.length);
+    out[0] = 1; out.set(salt, 1); out.set(iv, 1 + SALT_LEN); out.set(ct, 1 + SALT_LEN + IV_LEN);
+    payload = "e." + b64u(out);
+    eParts = { ct: ct.length };
+    $("timing").textContent = `600,000 rounds took ${Math.round(performance.now() - t0)} ms`;
+  }
+  if (kind === "k") payload = "k." + b64u(enc.encode(JSON.stringify({ v: 1, w: "https://keyhole.acme.workers.dev", i: b64u(rand(16)) })));
+  if (kind === "z") payload = "z." + b64u(enc.encode(JSON.stringify({ v: 1, g: hex(16), k: b64u(rand(32)) })));
+  render();
+}
+
+function render() {
+  const k = KINDS[kind];
+  $("what").textContent = k.what;
+  const shown = payload.length > 230 ? payload.slice(2, 230) + "…" : payload.slice(2);
+  $("url").innerHTML = "";
+  const host = document.createElement("span"); host.className = "host"; host.textContent = SITE;
+  const frag = document.createElement("span"); frag.className = "frag";
+  const pre = document.createElement("span"); pre.className = "pre"; pre.textContent = "#/s/" + payload.slice(0, 2);
+  frag.append(pre, shown);
+  $("url").append(host, frag);
+  $("len").textContent = payload.length + " characters after #";
+  $("w-host").textContent = k.host;
+  $("c-gh").textContent = k.gh[0]; $("c-gh").className = "chip " + k.gh[1]; $("w-gh").textContent = k.ghText;
+  $("c-hold").textContent = k.hold[0]; $("c-hold").className = "chip " + k.hold[1]; $("w-hold").textContent = k.holdText;
+  $("revoke").textContent = k.revoke;
+  $("passrow").hidden = kind !== "e";
+  $("erow").hidden = kind !== "e";
+  $("open").hidden = kind === "e";
+  $("out").hidden = true;
+  const layout = $("layout"); layout.innerHTML = "";
+  if (eParts) {
+    const total = 1 + SALT_LEN + IV_LEN + eParts.ct;
+    const seg = [["ver", 1, "#6b665c"], ["salt 16", SALT_LEN, "#2b5c8a"], ["IV 12", IV_LEN, "#1f7a4d"], [`ciphertext + 16-byte tag (${eParts.ct})`, eParts.ct, "#b4781e"]];
+    const bar = document.createElement("div"); bar.className = "bytes";
+    for (const [label, n, color] of seg) { const s = document.createElement("span"); s.style.flex = String(Math.max(n, total * 0.06)); s.style.background = color; s.textContent = label; s.title = n + " bytes"; bar.append(s); }
+    layout.append(bar);
+  }
+}
+
+function show(text, cls) { $("out").hidden = false; requestAnimationFrame(() => $("out").scrollIntoView({ block: "nearest" })); $("outText").textContent = text; $("out").style.borderColor = cls === "bad" ? "var(--err)" : cls === "ok" ? "var(--ok)" : "var(--line)"; }
+
+async function decrypt(p, passphrase) {
+  const bytes = unb64u(p.slice(2));
+  const salt = bytes.subarray(1, 1 + SALT_LEN), iv = bytes.subarray(1 + SALT_LEN, 1 + SALT_LEN + IV_LEN), ct = bytes.subarray(1 + SALT_LEN + IV_LEN);
+  const key = await deriveKey(passphrase, salt);
+  return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct)));
+}
+
+$("open").onclick = () => {
+  const data = JSON.parse(dec.decode(unb64u(payload.slice(2))));
+  const why = { p: "No secret needed: this is plain base64url. Whoever has the link has the token.",
+    k: "No token in here. The viewer asks the server at w about link i, and the server decides.",
+    z: "The gist ID and the key. GitHub only ever stores the ciphertext the key opens." }[kind];
+  show(JSON.stringify(data, null, 2) + "\n\n" + why, kind === "p" ? "bad" : "ok");
+};
+$("try").onclick = async () => {
+  show("Deriving key and decrypting…");
+  try { const data = await decrypt(payload, $("guess").value); show(JSON.stringify(data, null, 2) + "\n\nRight passphrase: the token is back.", "ok"); }
+  catch { show("Wrong passphrase. AES-GCM's authentication tag didn't match, so nothing was decrypted.\nTry the owner's passphrase from the box above.", "bad"); }
+};
+$("tamper").onclick = async () => {
+  const i = payload.length - 10, c = payload[i] === "A" ? "B" : "A";
+  const changed = payload.slice(0, i) + c + payload.slice(i + 1);
+  show("Decrypting with the right passphrase…");
+  try { await decrypt(changed, $("pass").value); show("Decrypted (this should not happen).", "bad"); }
+  catch { show(`Changed character ${i + 1} from "${payload[i]}" to "${c}".\nEven with the right passphrase, decryption fails: GCM detects any change to the ciphertext, so a tampered link can't turn into a different, valid-looking one.`, "ok"); }
+};
+document.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-kind]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); });
+  kind = b.dataset.kind; build();
+});
+$("reseal").onclick = build;
+$("pass").onchange = build;
+build();
+</script></body></html>

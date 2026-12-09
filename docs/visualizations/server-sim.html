@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Send requests through a Keyhole server</title>
+<!-- A simulation of worker/src/index.ts handle() and worker/src/github-app.ts: the same checks, in the same
+     order, with the same status codes and messages. GitHub is simulated; nothing leaves this sandbox. -->
+<style>
+:root{
+  --bg:#fbfaf7;--panel:#fff;--ink:#1d1b16;--muted:#6b665c;--line:#e6e2d8;--soft:#f3f0e8;
+  --accent:#b4781e;--accent-ink:#fff;--accent-soft:#fbf1df;
+  --ok:#1f7a4d;--ok-soft:#e6f4ec;--err:#b42318;--err-soft:#fdecea;--info:#2b5c8a;--info-soft:#e8f0f8;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  color-scheme:light dark;font:13.5px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#15140f;--panel:#1c1b16;--ink:#ece8dd;--muted:#a39e90;--line:#34322a;--soft:#24221c;
+  --accent:#e0a243;--accent-ink:#1a1408;--accent-soft:#3a2e17;
+  --ok:#5cc792;--ok-soft:#16301f;--err:#f08b80;--err-soft:#3a1c18;--info:#8ab8e6;--info-soft:#1a2a3a;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:14px 16px 18px;background:var(--bg);color:var(--ink)}
+h1{font-size:15px;margin:0 0 2px;letter-spacing:-.2px}
+h2{font-size:12px;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+p{margin:0}
+.sub{color:var(--muted);margin:0 0 12px;font-size:12.5px}
+.muted{color:var(--muted)}
+.mono{font-family:var(--mono);font-size:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.ok{color:var(--ok);background:var(--ok-soft)}
+.bad{color:var(--err);background:var(--err-soft)}
+.warn{color:var(--accent);background:var(--accent-soft)}
+.info{color:var(--info);background:var(--info-soft)}
+pre{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all}
+.note{margin-top:8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;font-size:12.5px}
+
+.cfg label{display:inline-flex;gap:5px;align-items:center;margin-right:12px;font-size:12.5px}
+.pipe{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:10px 0 4px}
+.stage{border:1.5px solid var(--line);border-radius:8px;padding:6px 7px;font-size:11.5px;line-height:1.3;background:var(--panel);transition:background .15s,border-color .15s;min-height:50px}
+.stage b{display:block;font-size:11px;color:var(--muted);font-weight:600}
+.stage.cur{border-color:var(--accent);background:var(--accent-soft)}
+.stage.pass{border-color:var(--ok);background:var(--ok-soft)}
+.stage.stop{border-color:var(--err);background:var(--err-soft)}
+.reqs{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:5px;margin-top:6px}
+.reqs button{text-align:left;overflow:hidden}
+.reqs button .p{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:10.5px var(--mono);color:var(--muted)}
+.side{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+@media (max-width:620px){.side{grid-template-columns:1fr}.pipe{grid-template-columns:1fr}}
+.meter{height:7px;border-radius:9px;background:var(--soft);overflow:hidden;margin:4px 0 2px}
+.meter i{display:block;height:100%;background:var(--accent);width:0;transition:width .2s}
+#log{list-style:none;margin:8px 0 0;padding:0;font-size:12px}
+#log li{display:flex;gap:7px;align-items:baseline;padding:4px 0;border-top:1px solid var(--line)}
+#log .mono{color:var(--muted);flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:44%}
+</style></head><body>
+<h1>Send requests through a Keyhole server</h1>
+<p class="sub">The viewer only ever talks to <span class="mono">/l/&lt;link ID&gt;/…</span>. Pick requests and watch which check stops them.</p>
+
+<div class="card cfg">
+  <b style="font-size:12.5px">Link for acme/thesis</b>
+  <span style="margin-left:10px"></span>
+  <label><input type="checkbox" id="lock"> Lock to branch <span class="mono">main</span></label>
+  <label><input type="checkbox" id="folder"> Only folder <span class="mono">docs/</span></label>
+  <label><input type="checkbox" id="revoked"> Revoked</label>
+</div>
+
+<div class="pipe" aria-hidden="true">
+  <div class="stage" id="s0"><b>1 · Link ID</b>Look it up in KV</div>
+  <div class="stage" id="s1"><b>2 · Six shapes</b>Parse, or refuse</div>
+  <div class="stage" id="s2"><b>3 · Rate limit</b>120/min, 1,500/hr</div>
+  <div class="stage" id="s3"><b>4 · Scope</b>Branch and folder</div>
+  <div class="stage" id="s4"><b>5 · GitHub</b>1-hour App token</div>
+</div>
+<p id="verdict" class="note" aria-live="polite">Pick a request below.</p>
+
+<div class="reqs" id="reqs"></div>
+
+<div class="side">
+  <div class="card">
+    <b style="font-size:12.5px">This link's allowance</b> <span class="muted" id="clock"></span>
+    <div class="muted" style="font-size:12px;margin-top:4px">This minute: <span id="mtext"></span></div><div class="meter"><i id="mbar"></i></div>
+    <div class="muted" style="font-size:12px">This hour: <span id="htext"></span></div><div class="meter"><i id="hbar"></i></div>
+    <div class="row" style="margin-top:6px"><button id="burst">Fire 130 requests at once</button></div>
+  </div>
+  <div class="card">
+    <b style="font-size:12.5px">GitHub App token for acme/thesis</b>
+    <p id="tok" class="muted" style="font-size:12px;margin-top:4px">None yet. The first forwarded request mints one.</p>
+    <div class="row" style="margin-top:6px"><button id="adv">Wait 10 minutes</button><span class="muted" style="font-size:12px">Views: <b id="views">0</b></span></div>
+  </div>
+</div>
+<ul id="log"></ul>
+
+<script>
+const $ = id => document.getElementById(id);
+const sha = s => (s.repeat(40)).slice(0, 40);
+// A tiny repository. main's history: c1 → c2 → c3. experiments branched off and has e1.
+const MAIN_TREE = [{ path: "docs/paper.md", sha: sha("a1") }, { path: "docs/figure.png", sha: sha("a2") }, { path: "src/train.py", sha: sha("b1") }];
+const IN_MAIN = new Set([sha("c1"), sha("c2"), sha("c3")]);
+const REQUESTS = [
+  { label: "Open the link", path: "info" },
+  { label: "Read main's file tree", path: "repos/acme/thesis/git/trees/main" },
+  { label: "Read the experiments branch", path: "repos/acme/thesis/git/trees/experiments" },
+  { label: "Read an old commit on main", path: `repos/acme/thesis/commits/${sha("c1")}` },
+  { label: "Read a commit only on experiments", path: `repos/acme/thesis/commits/${sha("e1")}` },
+  { label: "Download docs/paper.md", path: `repos/acme/thesis/git/blobs/${sha("a1")}` },
+  { label: "Download src/train.py", path: `repos/acme/thesis/git/blobs/${sha("b1")}` },
+  { label: "Read another repository", path: "repos/acme/payroll" },
+  { label: "Use it as a GitHub proxy", path: "user/emails" },
+  { label: "List the repo's issues", path: "repos/acme/thesis/issues" },
+];
+
+let now = 0;              // simulated seconds since the first request
+let minute = { n: -1, count: 0 }, hour = { n: -1, count: 0 }, views = 0;
+let token = null;         // { minted, until } in simulated seconds
+const compareCache = new Map();
+
+// worker/src/index.ts parseViewerRequest: six typed shapes, for the link's one repository.
+function parse(path) {
+  const [r, owner, repo, ...tail] = path.split("/");
+  if (r !== "repos" || !owner || !repo || owner !== "acme" || repo !== "thesis") return null;
+  const key = tail.join("/");
+  if (tail.length === 0) return { kind: "repo" };
+  if (key === "branches") return { kind: "branches" };
+  if (key === "commits") return { kind: "commits" };
+  if (tail.length === 3 && tail[0] === "git" && tail[1] === "trees") return { kind: "tree", ref: tail[2] };
+  if (tail.length === 2 && tail[0] === "commits") return { kind: "commit", ref: tail[1] };
+  if (tail.length === 3 && tail[0] === "git" && tail[1] === "blobs" && /^[0-9a-f]{40}$/.test(tail[2])) return { kind: "blob", sha: tail[2] };
+  return null;
+}
+
+// linkThrottle: Cloudflare's 120-per-minute limiter, then 1,500 an hour counted in the Worker.
+function throttle() {
+  const m = Math.floor(now / 60), h = Math.floor(now / 3600);
+  if (minute.n !== m) minute = { n: m, count: 0 };
+  if (hour.n !== h) hour = { n: h, count: 0 };
+  if (++minute.count > 120) return 60 - now % 60 || 60;
+  if (hour.count >= 1500) return (h + 1) * 3600 - now;
+  hour.count++;
+  return 0;
+}
+
+// refAllowed: the branch itself, or a commit GitHub's compare API says the branch contains.
+function refAllowed(ref, notes) {
+  if (!$("lock").checked || ref === "main") return true;
+  if (!/^[0-9a-f]{40}$/.test(ref)) return false;
+  const hit = compareCache.get(ref);
+  if (hit && hit.until > now) { notes.push("compare result cached"); return hit.ok; }
+  const ok = IN_MAIN.has(ref);
+  notes.push(`asked GitHub to compare ${ref.slice(0, 7)}...main: ${ok ? "\"ahead\"" : "\"diverged\""}`);
+  if (ok) compareCache.set(ref, { ok, until: now + 3600 }); // only a "yes" is cached, for an hour
+  return ok;
+}
+const inScope = p => !$("folder").checked || p === "docs" || p.startsWith("docs/");
+
+function scope(want, notes) {
+  const scoped = $("lock").checked || $("folder").checked;
+  switch (want.kind) {
+    case "repo": case "branches": case "commits": return true;
+    case "tree": case "commit":
+      if (!refAllowed(want.ref, notes)) return false;
+      if ($("folder").checked) notes.push("trimmed to docs/");
+      return true;
+    case "blob":
+      if (!scoped) return true;
+      if (!refAllowed("main", notes)) return false;
+      if (!MAIN_TREE.some(e => e.sha === want.sha && inScope(e.path))) return false;
+      notes.push("blob found inside the shared path");
+      return true;
+  }
+}
+
+// installationToken: reuse until five minutes before expiry, then mint a fresh one.
+function appToken() {
+  if (token && token.until - 300 > now) return "reused the cached App token";
+  token = { minted: now, until: now + 3600 };
+  return "minted a 1-hour token: this repo only, contents: read";
+}
+
+function handle(path) {
+  const stages = [];
+  if ($("revoked").checked) return { status: 401, msg: "This link has expired or been revoked by its owner.", stop: 0 };
+  stages.push(0);
+  if (path === "info") { views++; return { status: 200, msg: "Link details returned and one view counted. Nothing reached GitHub.", stop: null, upTo: 0 }; }
+  const want = parse(path);
+  if (!want) return { status: 404, msg: "Not found. (Only six read-only request shapes exist, for this one repository.)", stop: 1 };
+  const wait = throttle();
+  if (wait) return { status: 429, msg: `This link is being used heavily. Keyhole will try again shortly. (Retry-After: ${wait})`, stop: 2, wait };
+  const notes = [];
+  if (!scope(want, notes)) return { status: 404, msg: "That isn't part of this link." + (notes.length ? ` (${notes.join("; ")})` : ""), stop: 3 };
+  const t = appToken();
+  const said = [...notes, t].join("; ");
+  return { status: 200, msg: `Forwarded to GitHub (${want.kind}). ${said[0].toUpperCase() + said.slice(1)}.`, stop: null, upTo: 4 };
+}
+
+let anim = 0;
+async function animate(res) {
+  const id = ++anim;
+  const last = res.stop ?? res.upTo;
+  for (let i = 0; i < 5; i++) $("s" + i).className = "stage";
+  for (let i = 0; i <= last; i++) {
+    if (id !== anim) return;
+    $("s" + i).className = "stage cur";
+    await new Promise(r => setTimeout(r, 140));
+    $("s" + i).className = "stage " + (res.stop === i ? "stop" : "pass");
+  }
+}
+
+function fmt(s) { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`; }
+function refresh() {
+  $("clock").textContent = "· clock " + fmt(now);
+  const m = minute.n === Math.floor(now / 60) ? Math.min(minute.count, 120) : 0, h = hour.n === Math.floor(now / 3600) ? hour.count : 0;
+  $("mtext").textContent = `${m} of 120`; $("mbar").style.width = (m / 120 * 100) + "%";
+  $("htext").textContent = `${h} of 1,500`; $("hbar").style.width = (h / 1500 * 100) + "%";
+  $("views").textContent = views;
+  $("tok").textContent = !token ? "None yet. The first forwarded request mints one."
+    : `Minted at ${fmt(token.minted)}, expires ${fmt(token.until)}. ` + (token.until - 300 > now ? `Reused until ${fmt(token.until - 300)}, then replaced.` : "Within five minutes of expiry: the next request mints a new one.");
+}
+function log(label, res) {
+  const li = document.createElement("li");
+  const chip = document.createElement("span"); chip.className = "chip " + (res.status === 200 ? "ok" : res.status === 429 ? "warn" : "bad"); chip.textContent = res.status;
+  const what = document.createElement("span"); what.textContent = label;
+  const msg = document.createElement("span"); msg.className = "muted"; msg.textContent = "· " + res.msg;
+  li.append(chip, what, msg);
+  $("log").prepend(li);
+  while ($("log").children.length > 4) $("log").lastChild.remove();
+}
+
+for (const r of REQUESTS) {
+  const b = document.createElement("button");
+  b.textContent = r.label; const p = document.createElement("span"); p.className = "p"; p.textContent = "/l/kV3…/" + r.path; p.title = p.textContent; b.append(p);
+  b.onclick = () => {
+    now += 2;
+    const res = handle(r.path);
+    $("verdict").textContent = `${res.status}: ${res.msg}`;
+    log(r.label, res); animate(res); refresh();
+  };
+  $("reqs").append(b);
+}
+$("burst").onclick = () => {
+  now += 1;
+  let ok = 0, limited = 0, wait = 0, other = null;
+  for (let i = 0; i < 130; i++) {
+    const res = handle(`repos/acme/thesis/git/blobs/${sha("a1")}`);
+    if (res.status === 200) ok++; else if (res.status === 429) { limited++; wait = res.wait; } else other = res;
+  }
+  const res = other ?? { status: limited ? 429 : 200, msg: `${ok} forwarded, ${limited} refused with 429.` + (limited ? ` Retry-After: ${wait} s (the start of the next minute). The viewer waits and retries, up to three times.` : ""), stop: limited ? 2 : null, upTo: 4 };
+  $("verdict").textContent = `${res.status}: ${res.msg}`;
+  log("130 requests at once", res); animate(res); refresh();
+};
+$("adv").onclick = () => { now += 600; $("verdict").textContent = `Ten minutes passed. ${token ? "The cached App token is " + (token.until - 300 > now ? "still reused." : "due for replacement on the next request.") : ""}`; refresh(); };
+for (const id of ["lock", "folder", "revoked"]) $(id).onchange = () => { $("verdict").textContent = "Link settings changed. Try a request."; };
+refresh();
+</script></body></html>

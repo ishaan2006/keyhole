@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Why a tour pins a commit</title>
+<!-- Illustrates src/ui/tours.ts: every stop's lines and files are read from tour.commit, never from a branch. -->
+<style>
+:root{
+  --bg:#fbfaf7;--panel:#fff;--ink:#1d1b16;--muted:#6b665c;--line:#e6e2d8;--soft:#f3f0e8;
+  --accent:#b4781e;--accent-ink:#fff;--accent-soft:#fbf1df;
+  --ok:#1f7a4d;--ok-soft:#e6f4ec;--err:#b42318;--err-soft:#fdecea;--info:#2b5c8a;--info-soft:#e8f0f8;
+  --mono:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace;
+  color-scheme:light dark;font:13.5px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#15140f;--panel:#1c1b16;--ink:#ece8dd;--muted:#a39e90;--line:#34322a;--soft:#24221c;
+  --accent:#e0a243;--accent-ink:#1a1408;--accent-soft:#3a2e17;
+  --ok:#5cc792;--ok-soft:#16301f;--err:#f08b80;--err-soft:#3a1c18;--info:#8ab8e6;--info-soft:#1a2a3a;
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;padding:14px 16px 18px;background:var(--bg);color:var(--ink)}
+h1{font-size:15px;margin:0 0 2px;letter-spacing:-.2px}
+h2{font-size:12px;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+p{margin:0}
+.sub{color:var(--muted);margin:0 0 12px;font-size:12.5px}
+.muted{color:var(--muted)}
+.mono{font-family:var(--mono);font-size:12px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+@media (max-width:620px){.grid3{grid-template-columns:1fr}}
+button{font:inherit;font-size:12.5px;padding:5px 10px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+input,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 8px}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.ok{color:var(--ok);background:var(--ok-soft)}
+.bad{color:var(--err);background:var(--err-soft)}
+.warn{color:var(--accent);background:var(--accent-soft)}
+.info{color:var(--info);background:var(--info-soft)}
+pre{margin:0;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all}
+.note{margin-top:8px;padding:8px 10px;border-left:3px solid var(--accent);background:var(--soft);border-radius:0 7px 7px 0;font-size:12.5px}
+
+.timeline{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin:8px 0 10px}
+.commit{font:11.5px var(--mono);padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:var(--panel)}
+.commit.pin{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+.commit.head{border-color:var(--ink)}
+.arrow{color:var(--muted);font-size:11px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media (max-width:620px){.two{grid-template-columns:1fr}}
+.code{font:11.5px/1.6 var(--mono);margin-top:8px;border-radius:7px;background:var(--soft);padding:6px 0;min-height:76px}
+.code div{display:flex;padding:0 8px;white-space:pre}
+.code div span:first-child{color:var(--muted);width:2.2em;flex:none;user-select:none}
+.code div.sel{background:var(--accent-soft)}
+.head2{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.head2 b{font-size:12.5px}
+.missing{color:var(--err);padding:8px}
+</style></head><body>
+<h1>Why a tour pins a commit</h1>
+<p class="sub">This stop says <b>"src/auth.ts, lines 4–6: refuse classic tokens"</b>. Keep pushing commits and compare.</p>
+<div class="row">
+  <button data-push="header">Add a license header</button>
+  <button data-push="log">Add a log line above the check</button>
+  <button data-push="move">Move the file to src/lib/</button>
+  <button id="reset">Start over</button>
+</div>
+<div class="timeline" id="timeline" aria-label="Commits on main"></div>
+<div class="two">
+  <div class="card"><div class="head2"><b>Keyhole: pinned to <span class="mono" id="pinsha"></span></b><span class="chip ok">stays right</span></div><div class="code" id="pinned"></div></div>
+  <div class="card"><div class="head2"><b>If it followed <span class="mono">main</span></b><span class="chip" id="state"></span></div><div class="code" id="moving"></div></div>
+</div>
+<p class="note" id="explain"></p>
+<script>
+const START = ['import { request } from "./http";', '', 'export async function checkToken(token: string) {', '  if (!token.startsWith("github_pat_")) {', '    throw new Error("Use a fine-grained token.");', '  }', '  const res = await request("/user", token);', '  return res.ok;', '}'];
+const STOP = { file: "src/auth.ts", start: 4, end: 6 };
+const shaOf = i => ["3f9c2e1", "a71d04b", "c52e9f8", "08b6d3a", "e4f17c2", "9d2a6b5", "51c8e0f"][i % 7];
+let commits;
+function reset() { commits = [{ sha: shaOf(0), files: { "src/auth.ts": START.slice() }, msg: "Tour written here" }]; render("The tour was written at " + shaOf(0) + ". Both sides agree."); }
+const $ = id => document.getElementById(id);
+
+function show(el, lines, sel) {
+  el.innerHTML = "";
+  if (!lines) { const d = document.createElement("div"); d.className = "missing"; d.textContent = `${STOP.file} was not found at this commit.`; el.append(d); return; }
+  const from = Math.max(1, STOP.start - 2), to = Math.min(lines.length, STOP.end + 1);
+  for (let n = from; n <= to; n++) {
+    const d = document.createElement("div"); if (n >= sel[0] && n <= sel[1]) d.className = "sel";
+    const a = document.createElement("span"); a.textContent = n; const b = document.createElement("span"); b.textContent = lines[n - 1] ?? "";
+    d.append(a, b); el.append(d);
+  }
+}
+function render(text) {
+  const tl = $("timeline"); tl.innerHTML = "";
+  commits.forEach((c, i) => {
+    if (i) { const a = document.createElement("span"); a.className = "arrow"; a.textContent = "→"; tl.append(a); }
+    const s = document.createElement("span"); s.className = "commit" + (i === 0 ? " pin" : "") + (i === commits.length - 1 ? " head" : "");
+    s.textContent = (i === 0 ? "pinned · " : "") + c.sha + (i === commits.length - 1 ? " (main)" : ""); s.title = c.msg; tl.append(s);
+  });
+  $("pinsha").textContent = commits[0].sha;
+  show($("pinned"), commits[0].files[STOP.file], [STOP.start, STOP.end]);
+  const head = commits[commits.length - 1].files[STOP.file];
+  show($("moving"), head, [STOP.start, STOP.end]);
+  const same = head && STOP.start <= head.length && head.slice(STOP.start - 1, STOP.end).join("\n") === START.slice(STOP.start - 1, STOP.end).join("\n");
+  $("state").textContent = !head ? "file gone" : same ? "still right" : "wrong lines";
+  $("state").className = "chip " + (same ? "ok" : "bad");
+  $("explain").textContent = text;
+}
+document.querySelectorAll("[data-push]").forEach(b => b.onclick = () => {
+  const last = commits[commits.length - 1], files = JSON.parse(JSON.stringify(last.files));
+  const kind = b.dataset.push;
+  let path = Object.keys(files)[0], text;
+  if (kind === "header") { files[path].unshift("// Copyright 2026 Acme", "// SPDX-License-Identifier: MIT", ""); text = "Three lines went in at the top. Lines 4–6 on main now point at the wrong code, but the pinned stop still reads the commit it was written for."; }
+  if (kind === "log") { const i = files[path].findIndex(l => l.includes("startsWith")); files[path].splice(i, 0, '  console.log("checking token");'); text = "One new line above the check shifts everything below it. A tour that followed the branch would now cut the check in half."; }
+  if (kind === "move") { if (path === STOP.file) { files["src/lib/auth.ts"] = files[path]; delete files[path]; } text = "The file moved. On main, src/auth.ts no longer exists. At the pinned commit it always will: a commit's contents can never change."; }
+  commits.push({ sha: shaOf(commits.length), files, msg: kind });
+  render(text + " To update the tour, repin it on purpose and run tour:check, which fails loudly when a range no longer fits.");
+});
+$("reset").onclick = reset;
+reset();
+</script></body></html>
