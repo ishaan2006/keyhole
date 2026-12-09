@@ -1,5 +1,5 @@
 import { zipSync } from "fflate";
-import { clear, downloadBytes, formatBytes, h, relativeTime } from "../dom";
+import { clear, copyText, downloadBytes, formatBytes, h, relativeTime } from "../dom";
 import {
   findReadme,
   imageMime,
@@ -26,6 +26,7 @@ import { decodeSnapshotLink, downloadSnapshot, isSnapshotLink, openSnapshot, Sna
 import { repoTourList } from "./tour-list";
 import { isTourPath } from "../tour";
 import { openTourFile, tourEditor, tourReader, tourSources } from "./tours";
+import { codeBlock } from "./code";
 
 interface Session {
   payload: string;
@@ -87,7 +88,7 @@ export async function renderShare(root: HTMLElement, payload: string, path: stri
     session = await loadRef({ payload, share, client, scope, repo, ref, tree: [], truncated: false, byPath: new Map(), expanded: new Set() }, ref);
     // A folder or file link opens on what it shares.
     if (!path && !view && tourNumber === undefined && scope?.path && session.byPath.has(scope.path)) path = scope.path;
-    renderShell(root, session, path, tourNumber, view);
+    renderShell(root, session, path, tourNumber, view, lines);
   } catch (e) {
     fatal(root, e instanceof Error ? e.message : String(e), share);
   }
@@ -237,6 +238,11 @@ function renderShell(root: HTMLElement, s: Session, path: string, tourNumber?: n
 function renderTopbar(root: HTMLElement, s: Session, title: string, path: string) {
   const zipBtn = h("button", { type: "button", class: "btn btn-sm" }, "Download ZIP");
   zipBtn.addEventListener("click", () => downloadZip(s, zipBtn));
+  const copyBtn = h("button", { type: "button", class: "btn btn-sm" }, "Copy link");
+  copyBtn.addEventListener("click", async () => {
+    copyBtn.textContent = (await copyText(location.href)) ? "Copied" : "Copy failed";
+    setTimeout(() => (copyBtn.textContent = "Copy link"), 1500);
+  });
 
   let refControl: HTMLElement = h("span", { class: "badge", title: s.ref }, /^[0-9a-f]{40}$/.test(s.ref) ? s.ref.slice(0, 7) : s.ref);
   if (s.branches && s.branches.length > 1) refControl = branchSelect(root, s, path);
@@ -261,6 +267,7 @@ function renderTopbar(root: HTMLElement, s: Session, title: string, path: string
     scopeBadge(s.scope),
     h("div", { class: "spacer" }),
     exp ? h("span", { class: "muted small exp", title: new Date(exp * 1000).toLocaleString() }, `Link expires ${relativeTime(exp)}`) : null,
+    copyBtn,
     zipBtn,
   );
 }
@@ -306,7 +313,7 @@ function renderSidebar(s: Session, current: string) {
   const filter = h("input", { type: "search", placeholder: "Go to file", "aria-label": "Filter files", class: "filter" });
   const treeEl = h("nav", { class: "tree", "aria-label": "Files" });
 
-  const draw = () => {
+  const draw = (focusPath?: string) => {
     clear(treeEl);
     const q = filter.value.trim().toLowerCase();
     if (q) {
@@ -319,8 +326,9 @@ function renderSidebar(s: Session, current: string) {
     } else {
       treeEl.append(buildLevel(s, "", current, draw));
     }
+    if (focusPath) (treeEl.querySelector<HTMLElement>(`[data-path="${CSS.escape(focusPath)}"]`))?.focus();
   };
-  filter.addEventListener("input", draw);
+  filter.addEventListener("input", () => draw());
   filter.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") (treeEl.querySelector("a") as HTMLAnchorElement | null)?.click();
     if (ev.key === "ArrowDown") { ev.preventDefault(); (treeEl.querySelector<HTMLElement>("a, button"))?.focus(); }
@@ -346,6 +354,8 @@ function renderSidebar(s: Session, current: string) {
         else if (ev.key === "ArrowRight") move(i + 1);
         else move(i - 1);
       } else if (ev.key === "ArrowLeft" && toggle) { ev.preventDefault(); toggle.focus(); }
+      else if (ev.key === "ArrowRight" && toggle && toggle.getAttribute("aria-expanded") === "false") { ev.preventDefault(); toggle.click(); }
+      else if (ev.key === "ArrowRight" && toggle) { move(i + 1); }
     }
   });
   draw();
@@ -367,17 +377,17 @@ function renderSidebar(s: Session, current: string) {
   );
 }
 
-function buildLevel(s: Session, dir: string, current: string, redraw: () => void): HTMLUListElement {
+function buildLevel(s: Session, dir: string, current: string, redraw: (focusPath?: string) => void): HTMLUListElement {
   const { dirs, files } = listDir(s.tree, dir);
   const ul = h("ul", null);
   for (const d of dirs) {
     const full = dir ? `${dir}/${d}` : d;
     const open = s.expanded.has(full);
-    const toggle = h("button", { type: "button", class: `twisty${open ? " open" : ""}`, "aria-label": open ? `Collapse ${d}` : `Expand ${d}`, "aria-expanded": String(open) });
+    const toggle = h("button", { type: "button", class: `twisty${open ? " open" : ""}`, "aria-label": open ? `Collapse ${d}` : `Expand ${d}`, "aria-expanded": String(open), "data-path": full });
     toggle.addEventListener("click", () => {
       if (s.expanded.has(full)) s.expanded.delete(full);
       else s.expanded.add(full);
-      redraw();
+      redraw(full);
     });
     const li = h("li", { class: "dir" }, h("div", { class: "row" }, toggle, fileLink(s, full, d, current, true)));
     if (open) li.append(buildLevel(s, full, current, redraw));
@@ -391,7 +401,7 @@ function buildLevel(s: Session, dir: string, current: string, redraw: () => void
 }
 
 function fileLink(s: Session, path: string, label: string, current: string, isDir = false) {
-  return h("a", { href: shareHash(s.payload, path, s.ref), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path }, label);
+  return h("a", { href: shareHash(s.payload, path, s.ref), class: `${isDir ? "is-dir" : "is-file"}${path === current ? " active" : ""}`, title: path, "data-path": path }, label);
 }
 
 // ---------------------------------------------------------------------------
@@ -547,7 +557,7 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry, lines?: { s
   const text = new TextDecoder().decode(bytes);
   if (isMarkdown(f.path)) {
     const view = markdown(s, f.path, text);
-    const src = codeBlock(text, "markdown", lines, s.payload, f.path, s.ref);
+    const src = codeBlock(text, "markdown", { range: lines, link: { payload: s.payload, path: f.path, ref: s.ref } });
     src.hidden = true;
     const toggle = h("button", { type: "button", class: "btn btn-sm" }, "Source");
     toggle.addEventListener("click", () => {
@@ -565,63 +575,11 @@ async function renderFile(el: HTMLElement, s: Session, f: TreeEntry, lines?: { s
     }
     return;
   }
-  body.append(codeBlock(text, languageFor(f.path), lines, s.payload, f.path, s.ref));
+  body.append(codeBlock(text, languageFor(f.path), { range: lines, link: { payload: s.payload, path: f.path, ref: s.ref } }));
   if (lines) queueMicrotask(() => body.querySelector(".line-hit")?.scrollIntoView({ block: "center" }));
 }
 
-function splitHighlightedLines(html: string, count: number): string[] {
-  const parts = html.split("\n");
-  if (parts.length > count && parts[parts.length - 1] === "") parts.pop();
-  const open: string[] = [];
-  const out = parts.map((line) => {
-    const prefix = open.join("");
-    const tagRe = /<span\b[^>]*>|<\/span>/g;
-    let m: RegExpExecArray | null;
-    while ((m = tagRe.exec(line))) {
-      if (m[0][1] === "/") open.pop();
-      else open.push(m[0]);
-    }
-    return prefix + line + "</span>".repeat(open.length);
-  });
-  while (out.length < count) out.push("");
-  return out.slice(0, count);
-}
 
-function codeBlock(text: string, lang: string | undefined, range?: { start: number; end: number }, payload?: string, path?: string, ref?: string) {
-  const lines = text.endsWith("\n") ? text.slice(0, -1).split("\n") : text.split("\n");
-  const code = h("code", { class: "hljs" });
-  const gutter = h("pre", { class: "gutter", "aria-label": "Line numbers" }, ...lines.map((_, i) => {
-    const n = i + 1;
-    const hit = range && n >= range.start && n <= range.end;
-    const label = String(n);
-    return payload && path
-      ? h("a", { href: shareHash(payload, path, ref, undefined, { start: n, end: n }), class: `ln${hit ? " line-hit" : ""}`, id: `L${n}` }, label)
-      : h("span", { class: `ln${hit ? " line-hit" : ""}` }, label);
-  }));
-  const setLines = (html: string[] | null) => {
-    code.replaceChildren(...lines.map((line, i) => {
-      const n = i + 1;
-      const hit = range && n >= range.start && n <= range.end;
-      const span = h("span", { class: `cline${hit ? " line-hit" : ""}`, "data-line": String(n) });
-      if (html) span.innerHTML = html[i] ?? "";
-      else span.textContent = line || " ";
-      return span;
-    }));
-  };
-  setLines(null);
-  if (lang) {
-    void (async () => {
-      try {
-        const hljs = await (await import("./highlight")).loadHighlighter();
-        if (!hljs.getLanguage(lang) || !code.isConnected) return;
-        const html = hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
-        setLines(splitHighlightedLines(html, lines.length));
-        code.classList.add("hljs");
-      } catch { /* keep plain text */ }
-    })();
-  }
-  return h("div", { class: "code" }, gutter, h("pre", { class: "src" }, code));
-}
 
 function markdown(s: Session, fromPath: string, text: string) {
   return renderMarkdown(text, fromPath, {

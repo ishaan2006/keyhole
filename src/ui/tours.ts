@@ -5,7 +5,7 @@ import { excerpt, parseTour, readTour, sourceLines, SOURCE_BYTES, TOUR_BYTES, ty
 import { notice, REPO_URL, spinner } from "./common";
 
 import { tourFigure } from "./tour-visualization";
-import { highlightInto } from "./highlight";
+import { codeBlock } from "./code";
 
 function action(text: string, click: () => void) {
   return h("button", {type: "button", class: "btn btn-sm", onclick: click}, text);
@@ -67,11 +67,11 @@ export function tourReader(tour: Tour, sources: ReturnType<typeof tourSources>, 
     content.append(h("div", {class: "tour-location"}, fileLink ? h("a", {href: fileLink(stop)}, address) : address,
       h("code", null, tour.commit.slice(0, 7))), snippet);
     sources.lines(tour.commit, stop).then(lines => {
-      const numbers = lines.map((_, n) => String(stop.start + n)).join("\n");
-      const code = h("code", null, lines.join("\n"));
-      highlightInto(code, languageFor(stop.file));
-      snippet.replaceChildren(h("div", {class: "code", tabindex: "0", "aria-label": address},
-        h("pre", {class: "gutter", "aria-hidden": "true"}, numbers), h("pre", {class: "src"}, code)));
+      const text = lines.join("\n");
+      const block = codeBlock(text, languageFor(stop.file), { start: stop.start, range: { start: stop.start, end: stop.end } });
+      block.tabIndex = 0;
+      block.setAttribute("aria-label", address);
+      snippet.replaceChildren(block);
     }, error => snippet.replaceChildren(notice("error", errorMessage(error)), action("Retry", () => show(index))));
   }
   picker.onchange = () => show(Number(picker.value));

@@ -24,6 +24,7 @@ function memoryKV(): KVNamespace {
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "GET, POST, DELETE", "Access-Control-Expose-Headers": "*" };
 const IDS = { whole: "W".repeat(22), docs: "D".repeat(22), main: "M".repeat(22) };
 let snapshot: { payload: string; body: string };
+let scopedSnapshot: { payload: string; body: string };
 
 /** Requests that left the page for anything other than the fakes. */
 async function fakes(page: Page) {
@@ -36,7 +37,11 @@ async function fakes(page: Page) {
   await page.route("https://api.github.com/**", async (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
-    if (new URL(req.url()).pathname.startsWith("/gists/")) return route.fulfill({ status: 200, headers: { ...CORS, "Content-Type": "application/json" }, body: snapshot.body });
+    const p = new URL(req.url()).pathname;
+    if (p.startsWith("/gists/")) {
+      const body = p.endsWith("fedcba9876543210fedc") ? scopedSnapshot.body : snapshot.body;
+      return route.fulfill({ status: 200, headers: { ...CORS, "Content-Type": "application/json" }, body });
+    }
     const r = github(req.url());
     return route.fulfill({ status: r.status, headers: { ...CORS, "Content-Type": "application/json" }, body: r.body });
   });
@@ -72,6 +77,15 @@ test.beforeAll(async () => {
   snapshot = {
     payload: encodeSnapshotLink({ gist: GIST, key }),
     body: JSON.stringify({ files: Object.fromEntries(chunks.map((c, i) => {
+      const name = `keyhole-${String(i).padStart(3, "0")}.txt`;
+      return [name, { filename: name, content: c, truncated: false }];
+    })) }),
+  };
+  const scoped = await buildSnapshot(reader, "main", "Docs only", () => {}, "docs");
+  const sealedScoped = await sealSnapshot(scoped.manifest, scoped.blobs);
+  scopedSnapshot = {
+    payload: encodeSnapshotLink({ gist: "fedcba9876543210fedc", key: sealedScoped.key }),
+    body: JSON.stringify({ files: Object.fromEntries(sealedScoped.chunks.map((c, i) => {
       const name = `keyhole-${String(i).padStart(3, "0")}.txt`;
       return [name, { filename: name, content: c, truncated: false }];
     })) }),
@@ -197,6 +211,45 @@ test.describe("viewer", () => {
     await expect(page.getByRole("link", { name: "History" })).toHaveCount(0);
     await page.goto(`#/s/${snapshot.payload}/@main/src/app.ts`);
     await expect(page.locator(".file-body")).toContainText("export function hello");
+  });
+
+  test("folder-scoped snapshot shows only that folder", async ({ page }) => {
+    await fakes(page);
+    await page.goto(`#/s/${scopedSnapshot.payload}`);
+    await expect(page.locator(".scope-badge")).toContainText("Snapshot of");
+    await expect(page.locator(".crumbs")).toContainText("docs");
+    const names = await page.locator(".tree a").allTextContents();
+    expect(names).toContain("guide.md");
+    expect(names).not.toContain("README.md");
+    expect(names).not.toContain("src");
+  });
+
+  test("line link opens file and highlights the range", async ({ page }) => {
+    await fakes(page);
+    await page.goto(`#/s/${tokenLink}/@main/src/app.ts?L=2-3`);
+    await expect(page.locator(".file-body")).toContainText("export function hello");
+    await expect(page.locator(".gutter .line-hit")).toHaveCount(2);
+    await expect(page.locator(".cline.line-hit")).toHaveCount(2);
+  });
+
+  test("file tree supports keyboard navigation", async ({ page }) => {
+    await fakes(page);
+    await page.goto(`#/s/${tokenLink}`);
+    await page.getByLabel("Filter files").focus();
+    await page.keyboard.press("ArrowDown");
+    for (let i = 0; i < 20; i++) {
+      const t = await page.evaluate(() => document.activeElement?.textContent?.trim());
+      if (t === "docs") break;
+      await page.keyboard.press("ArrowDown");
+    }
+    await page.keyboard.press("ArrowRight"); // expand docs
+    for (let i = 0; i < 10; i++) {
+      const t = await page.evaluate(() => document.activeElement?.textContent?.trim());
+      if (t === "guide.md") break;
+      await page.keyboard.press("ArrowDown");
+    }
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".file-head strong")).toContainText("guide.md");
   });
 });
 

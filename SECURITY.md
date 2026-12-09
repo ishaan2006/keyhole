@@ -40,7 +40,7 @@ A snapshot link (`z.`) holds no token and needs no server. The owner's browser r
 
 - **Revoke** by deleting the gist. The owner's token can be deleted as soon as the snapshot is made.
 - **Secret gists are unlisted, not private.** Anyone who learns the gist ID can download the ciphertext, but can't read it without the key in the link.
-- **A snapshot never updates** and has no history: it holds the one revision it was made from (50 MB of files at most).
+- **A snapshot never updates** and has no history: it holds one revision (50 MB of files at most). It can be scoped to one folder or file, in which case only that path is packed and served.
 - The CSP allows `https://gist.githubusercontent.com`, where GitHub serves large gist files. No token is ever sent there.
 
 ## What Keyhole cannot protect against
