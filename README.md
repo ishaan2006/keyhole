@@ -6,7 +6,7 @@
 
 ### “Anyone with the link can view” for private GitHub repos.
 
-Read-only, expiring and revocable. No server needed, no database, and no GitHub account needed to view.
+Read-only, expiring, revocable. No server needed, no GitHub account to view.
 
 [![Test and deploy](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e0a243)](LICENSE)
@@ -25,23 +25,32 @@ Read-only, expiring and revocable. No server needed, no database, and no GitHub 
 
 </div>
 
-<br>
+## Try it (30 seconds)
+
+1. **Open [the app](https://ishaan2006.github.io/keyhole/)** and click **Create a share link**.
+2. **Make a read-only token** — Keyhole opens GitHub’s token page prefilled (one repo, read-only, expiry set). You just pick the repo.
+3. **Share the link.** The viewer gets a live, read-only view of the repo in any browser, no GitHub account needed. **Delete the token to revoke it.**
+
+> The token lives in the URL `#fragment`, which browsers never send to the server. By default Keyhole is a static site with no backend.
+
+## Why it’s interesting
+
+- **No backend by default.** A static page talks directly to `api.github.com`. No database, no accounts, no server holding tokens.
+- **Real security model, not hand-waving.** Fine-grained tokens only (classic tokens refused), strict CSP (`connect-src` only GitHub + your optional server), DOMPurify-sanitized Markdown, external images blocked until click, and tour HTML runs in nested opaque sandboxes with no network/access to the token.
+- **Three trust models.** Default token link (`#fragment`) · server link (token stays on *your* Cloudflare Worker; optional GitHub App issues 1-hour, repo-scoped creds; per-link revoke/rate limits/scopes) · encrypted snapshot (AES-256-GCM, stored as a secret gist, no token/server).
+- **Small and tested.** 4 runtime deps (`marked`, `DOMPurify`, `highlight.js`, `fflate`), strict TypeScript. 116 unit tests + 14 Playwright e2e tests (desktop & mobile) run on every push in CI.
 
 ## The problem
 
-Google Drive has “anyone with the link can view”. GitHub doesn't, and people have been [asking for it since 2023](https://github.com/orgs/community/discussions/44506). Today the options for showing someone a private repo are:
+GitHub has no “anyone with the link can view” for private repos. The usual options are: add a collaborator (needs an account, easy to forget to remove), send a ZIP (stale immediately), or make the repo public.
 
-- add them as a collaborator, which means they need a GitHub account and you have to remember to remove them,
-- send a ZIP, which is out of date as soon as you push again, or
-- make the repo public, which defeats the point.
+**Keyhole gives you one link.** Live, read-only, revocable.
 
-**Keyhole gives you one link.** The recipient opens it in any browser and gets a live, read-only view of your repo. When you're done, you delete the token and the link stops working.
-
-| Who | Why they use it |
+| Who | Why |
 |---|---|
-| 🎓 **Students and job seekers** | Show a private class project to a recruiter without making the repo public. |
-| 📄 **Researchers** | Share code with journal reviewers while the repo stays private until publication. |
-| 💬 **Anyone collecting feedback** | Reviewers always see the latest commit, with no ZIPs to resend. |
+| 🎓 **Students / job seekers** | Show a private project to a recruiter without going public. |
+| 📄 **Researchers** | Share code with reviewers while the repo stays private. |
+| 💬 **Async feedback** | Reviewers always see the latest commit, no ZIPs to resend. |
 
 ## What you get
 
@@ -50,22 +59,22 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 <td width="50%" valign="top">
 
 ### 🔗 Share links
-- **One-click token setup.** Keyhole opens GitHub's token page already filled in (one repo, read-only, with an expiry).
-- **Optional passphrase.** AES-256-GCM, with the key derived using PBKDF2-SHA256 at 600,000 iterations.
-- **A full repo viewer.** File tree, rendered READMEs, syntax highlighting, images, PDFs, branch switching, ZIP download, search inside files, and clear notes for Git LFS files and submodules.
-- **Deep links** to a specific file, branch, or line range (`?L=12-24`). Line numbers are clickable, and the file tree supports keyboard navigation.
-- **Commit history and diffs.** Browse the log for the repo, a folder or a file, and read each commit's changes.
-- **Keep the token out of the link** (optional). Run a small [Keyhole server](docs/SERVER.md) on your own free Cloudflare account: links carry only a random ID, you revoke each one separately, see how often it was opened, and can limit it to one branch or one folder or file. With a GitHub App, the server's credentials expire every hour.
-- **Snapshot links** (optional). Freeze one revision (whole repo, or one folder/file), encrypt it in your browser and store it as a secret gist. The link holds the key and no token, and needs no server. Delete the gist to revoke it.
+- **One-click token setup** (prefilled, read-only, expiring).
+- **Full repo viewer:** file tree, rendered READMEs, syntax highlighting, images/PDFs, branch switching, ZIP download, in-file search, LFS/submodule notes.
+- **Deep links** to a file/branch/line range (`?L=12-24`), clickable line numbers, keyboard-navigable file tree.
+- **Commit history & diffs** (repo/folder/file).
+- **Optional passphrase** (AES-256-GCM, PBKDF2-SHA256 600k).
+- **[Server links](docs/SERVER.md):** token never in the link; per-link revoke, view counts, branch/folder scope, rate limits, GitHub App (1-hr creds).
+- **Snapshot links:** freeze one revision (whole repo or a folder/file), encrypted in-browser to a secret gist; no token, no server.
 
 </td>
 <td width="50%" valign="top">
 
 ### 🧭 Guided code tours
-- **Walk readers through the code.** Annotated stops, each pinned to an exact commit so they never go out of date.
-- **Several tours per repo.** Readers pick one from the opening page.
-- **Attach images or interactive HTML** to any stop. HTML runs in a locked-down sandbox.
-- **Agent-ready.** There's a published JSON Schema, a validator, and a prompt you can give your coding agent.
+- Annotated stops pinned to an exact commit (never drift).
+- Multiple tours per repo, picked from an opening page.
+- Images or interactive HTML per stop (HTML sandboxed).
+- Agent-ready: JSON Schema, validator, and a ready prompt.
 
 </td>
 </tr>
@@ -77,112 +86,74 @@ Google Drive has “anyone with the link can view”. GitHub doesn't, and people
 <td width="50%"><img src="docs/images/sandbox.png" alt="An interactive visualization running inside the tour sandbox, showing that only the viewer holds the share token"></td>
 </tr>
 <tr>
-<td align="center"><sub><b>A guided tour.</b> Notes next to real code at a pinned commit.</sub></td>
-<td align="center"><sub><b>An interactive stop.</b> Runs sandboxed, with no network and no token.</sub></td>
+<td align="center"><sub><b>A guided tour.</b> Real code at a pinned commit.</sub></td>
+<td align="center"><sub><b>An interactive stop.</b> Sandboxed, no network, no token.</sub></td>
 </tr>
 </table>
 
 ## How it works
 
-By default there is no Keyhole server. The link itself carries the credential, in the one part of a URL that browsers never send anywhere.
+By default there is no Keyhole server. The link carries the credential in the URL fragment, which browsers never send anywhere.
 
 <p align="center"><img src="docs/images/how-it-works.svg" alt="How a Keyhole link works: the owner makes a read-only token and shares a link; the viewer's browser loads Keyhole from a static host that never sees the fragment, then reads the repo directly from the GitHub API; deleting the token stops every link." width="880"></p>
-
-1. **Make a token.** Keyhole prefills GitHub's form. You only pick the repo.
-2. **Get a link.** The token goes into the URL `#fragment`, which browsers leave out of HTTP requests and `Referer` headers.
-3. **Share it.** The viewer's browser talks straight to `api.github.com`, so the static host never sees the token.
-4. **Revoke whenever you like.** Delete the token on GitHub.
 
 ### Three kinds of link
 
 | | Token link (default) | [Server link](docs/SERVER.md) | Snapshot link |
 |---|---|---|---|
-| What the link holds | A read-only token, optionally passphrase-encrypted | A server URL and a random ID | A gist ID and an encryption key |
-| Viewers see | The live repo, every branch and its history | The live repo, optionally only one branch or folder | One frozen revision (whole repo or one folder/file), no history |
-| Revoke | Delete the token (ends every link made from it) | Each link on its own | Delete the gist |
-| Something to run | Nothing | A free Cloudflare Worker of your own (`npm run setup:server`) | Nothing |
-| Make one at | [`#/new`](https://ishaan2006.github.io/keyhole/#/new) | `#/server` on your own copy | [`#/snapshot`](https://ishaan2006.github.io/keyhole/#/snapshot) |
+| Link holds | A read-only token (optionally passphrase-encrypted) | Server URL + random ID | Gist ID + encryption key |
+| Viewers see | Live repo, every branch & history | Live repo, optionally scoped to a branch/folder | One frozen revision (whole repo or folder/file) |
+| Revoke | Delete the token (all links from it) | Per link | Delete the gist |
+| Runs on | Nothing | Your free Cloudflare Worker (`npm run setup:server`) | Nothing |
 
-Server links work with a **GitHub App**, so the server itself only ever holds tokens that last an hour and reach one repository each.
+Server links can use a **GitHub App**, so the server only ever holds 1-hour, repo-scoped tokens.
 
-## Security, built in
+## Security (the point)
 
-Keyhole hands a credential to whoever holds the link, so the security model is the product. Every claim below is enforced in code.
+The link is the capability, so the security model is the product. Claims below are enforced in code ([full threat model](SECURITY.md)).
 
-| Risk | How Keyhole handles it |
+| Risk | What Keyhole does |
 |---|---|
-| A token that reaches too much | **Classic tokens are refused.** Fine-grained tokens are checked, and Keyhole warns if one can see other private repos. |
-| A token sent somewhere it shouldn't be | A **strict Content Security Policy** only allows `connect-src https://api.github.com` (plus GitHub's gist host for snapshots, and your own server if you set one). No inline scripts, no `eval`. |
-| A malicious README | Markdown is **sanitized with DOMPurify**. SVGs render as images, so their scripts never run. Images from other websites **wait for the viewer's click**, so a tracking pixel can't learn who opened the link. |
-| A malicious tour visualization | It runs in **two nested opaque sandboxes** with no network, no storage and no access to the page that holds the token. |
-| A forwarded link | An **optional passphrase** (AES-256-GCM). Tokens expire on their own after 7 to 366 days. |
-| A viewer extracting the token | **Server links** keep the credential on your own Cloudflare Worker, ideally a **GitHub App** whose tokens last an hour and reach one repository each. The link holds a random ID, and you can revoke it on its own. [Setup](docs/SERVER.md) **Snapshot links** hold no token at all: GitHub stores only ciphertext, and the key stays in the link's fragment. |
-| Sharing more than you meant to | Server links can be **limited to one branch, or one folder or file**. The Worker filters trees and diffs, refuses blobs outside the scope, and hides the messages of commits that don't touch it. |
-| One viewer draining the token | Server links are **rate-limited per link** (per minute and per hour), so one busy link can't use up the GitHub quota the others share. |
-| A crafted ZIP path | Paths containing `..`, absolute paths and empty segments are dropped before zipping. |
-| Data left behind | **No storage of any kind.** No cookies, no localStorage, no analytics. The token lives only in memory. |
-| A compromised build pipeline | GitHub Actions are **pinned to commit SHAs**. |
+| Over-broad token | **Classic tokens refused.** Fine-grained checked; warns if it can see other private repos. |
+| Token leaks to a server | Fragment never sent to host. **Strict CSP:** `connect-src` only `api.github.com` (+ gist host for snapshots, + your server if configured). No inline scripts/eval. |
+| Malicious README | **DOMPurify** sanitization. SVGs as images (no script). External images load only on click (no tracking pixel). |
+| Malicious tour HTML | **Two nested opaque sandboxes**, no network/storage/access to the token page. |
+| Forwarded link / extraction | Optional **passphrase (AES-256-GCM)**; tokens expire. **Server links** keep creds off the link (random ID, per-link revoke). **Snapshots** contain no token (key in fragment, ciphertext on gist). |
+| Over-sharing / abuse | Server links can **scope to a branch/folder** and are **per-link rate-limited**. ZIP paths sanitized (`..`/absolute/empty dropped). |
+| Leftovers / supply chain | **No storage/analytics/cookies.** Token only in memory. **GitHub Actions pinned to SHAs.** |
 
 > [!IMPORTANT]
-> **The link is the key.** Anyone who holds it can read the whole repo, every branch and all past commits included, until the token expires or you delete it (or, for a server link, until you revoke it). On token links, branch selection controls where viewers land, not what they can reach. To share less, use a server link limited to a branch or folder, or a snapshot. See the [full threat model](SECURITY.md).
+> **The link is the key.** Anyone with it can read what the link grants until it expires or you revoke it. For token links, the branch picker is a landing point, not a wall (the token can read the whole repo/history) — use a scoped server link or a snapshot to share less.
 
-## Under the hood
+## Run your own / develop
 
-- **Zero backend by default.** Strict TypeScript compiles to static files that any web server can host. The optional [Keyhole server](docs/SERVER.md) is a single dependency-free Cloudflare Worker.
-- **Small footprint.** Four runtime dependencies (`marked`, `DOMPurify`, `highlight.js`, `fflate`). The first load is about 70 kB gzipped; the syntax highlighter (about 52 kB) loads when the first code file opens.
-- **Content-addressed caching.** Git blobs are cached by SHA because they never change. ZIP files are built entirely in the browser.
-- **A versioned link format.** `p.` (plain), `e.` (passphrase), `k.` (server) and `z.` (snapshot) links share one router, so new modes never break old links.
-- **Tested.** 113 unit tests cover the link formats, the crypto round-trips, snapshots, path handling, tour validation, the server's access, scoping and rate-limit rules, the GitHub App signing, and the setup command. 31 Playwright tests open every kind of link in a real Chrome against a fake GitHub, at desktop and phone sizes. Both run on every push in CI.
-- **Fork-aware builds.** The deploy workflow passes the repo name into the build, so a fork's links point at itself with no code changes.
+Keyhole is meant to run from *your* account, so tokens only reach a site you control.
 
-## Quick start
+**Host (free, ~2 min):** fork → Settings → Pages → Source: **GitHub Actions** → push to `main` → live at `https://<you>.github.io/<repo>/`. Any static host works (`KEYHOLE_BASE`).
 
-**Just want to use it?** Open **[ishaan2006.github.io/keyhole](https://ishaan2006.github.io/keyhole/)**, click **Create a share link**, and paste in a read-only token. No install, no account on Keyhole.
-
-**Want to run your own copy?**
-
+**Run locally:**
 ```bash
 git clone https://github.com/ishaan2006/keyhole.git && cd keyhole
 npm install
 npm run dev        # http://localhost:5173
 ```
-
 ```bash
 npm test           # 116 unit tests
-npm run test:e2e   # browser tests (uses your installed Google Chrome)
+npm run test:e2e   # browser tests (Google Chrome)
 npm run build      # static site in dist/
 ```
 
-### Host your own copy (free, about 2 minutes)
+**Server links (optional, ~5 min):** `npm run setup:server` deploys the Worker, creates a read-only GitHub App, and connects your site. See [docs/SERVER.md](docs/SERVER.md).
 
-Keyhole is designed to run **from your own account**, so your tokens only ever reach a site you control.
+## Guided tours
 
-1. **Fork** this repo.
-2. In **Settings → Pages**, set **Source** to **GitHub Actions**. Enable Actions on the fork if GitHub asks.
-3. **Push to `main`.** The workflow tests, builds and deploys to `https://<you>.github.io/<repo>/`.
+A tour is a JSON file in `.keyhole/tours/` (pinned to a commit). You can build one in the browser or have a coding agent generate it.
 
-Any static host works (Cloudflare Pages, Netlify, your own server). Set `KEYHOLE_BASE` to the path it's served from.
-
-Token links and snapshot links work right away. For server links, run `npm install && npm run setup:server` in a clone of your copy: it deploys the Worker, creates a read-only GitHub App and connects your site, asking a few questions along the way (about 5 minutes). Details are in [docs/SERVER.md](docs/SERVER.md).
-
-## Write a guided tour
-
-A tour is a small JSON file committed under `.keyhole/tours/`:
-
-```json
-{
-  "version": 1,
-  "title": "Follow a request",
-  "description": "From the router to the database and back.",
-  "commit": "<full 40-character SHA>",
-  "stops": [
-    { "title": "Route the request", "file": "src/server.ts", "start": 12, "end": 24,
-      "note": "Every request enters here. Notice how auth runs before routing." }
-  ]
-}
+```bash
+npm run tour:check -- .keyhole/tours/your-tour.json
 ```
 
-Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can also build one in the browser, or give your coding agent the ready-made prompt in the **[tour authoring guide](docs/TOURS.md)**.
+See the **[tour authoring guide](docs/TOURS.md)** for the format, schema, and a ready agent prompt.
 
 <div align="center">
 <img src="docs/images/mobile.png" alt="Keyhole on a phone-sized screen" width="260">
@@ -191,27 +162,18 @@ Check it with `npm run tour:check -- .keyhole/tours/your-tour.json`. You can als
 
 ## Roadmap
 
-Done:
+- [x] Server links (Worker): token off-link, per-link revoke/expiry, view counts, branch/folder scope
+- [x] GitHub App on server (1-hour, repo-scoped creds)
+- [x] Encrypted snapshot links (secret gist), scoped to a folder/file
+- [x] Commit history & diffs, in-file search
+- [x] Keyboard file-tree nav + line links (`?L=12-24`)
+- [ ] More snapshot scoping (e.g. glob)
 
-- [x] Optional **[Keyhole server](docs/SERVER.md)** (Cloudflare Worker): the token stays off the link, with per-link expiry and revocation
-- [x] Server links limited to one branch, and view counts
-- [x] Encrypted snapshot links: no server and no token, stored as a secret Gist
-- [x] Commit history and diffs
-- [x] Share a single file or folder instead of the whole repo (server and snapshot links)
-- [x] Lazy-load the syntax highlighter for a faster first load
-- [x] A GitHub App instead of a personal token on the server: one-hour, one-repository, read-only credentials
-- [x] Keyboard navigation in the file tree
-- [x] Line links in the file view (`?L=12-24`), with clickable line numbers and highlighted ranges
-
-Ideas for next:
-
-- [ ] More ways to scope snapshot links (e.g. by glob)
-
-Details are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Have an idea? [Open an issue](https://github.com/ishaan2006/keyhole/issues).
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Ideas welcome in [issues](https://github.com/ishaan2006/keyhole/issues).
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). For security reports, see [SECURITY.md](SECURITY.md).
+Issues and PRs welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md).
 
 ## License
 
