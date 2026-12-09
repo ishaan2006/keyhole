@@ -44,14 +44,37 @@ function csp(): Plugin {
 
 // GitHub Pages serves project sites from /<repo>/. The deploy workflow sets
 // KEYHOLE_BASE to that path; locally and on custom domains it stays "/".
+const BASE = process.env.KEYHOLE_BASE ?? "/";
+// "owner/repo" of the copy being built, so forks link to themselves.
+const REPO = process.env.KEYHOLE_REPO ?? "ishaan2006/keyhole";
+
+/**
+ * Absolute URL of the deployed site, for link-preview tags (og:image must be absolute).
+ * Defaults to the GitHub Pages address of REPO; set KEYHOLE_SITE_URL for a custom domain.
+ */
+function siteUrl(): string {
+  const explicit = process.env.KEYHOLE_SITE_URL?.trim();
+  if (explicit) return explicit.replace(/\/*$/, "/");
+  const [owner, name] = REPO.split("/");
+  const path = BASE === "/" ? `/${name}/` : BASE.replace(/\/*$/, "/");
+  return `https://${owner.toLowerCase()}.github.io${path}`;
+}
+
+function socialTags(): Plugin {
+  const site = siteUrl();
+  return {
+    name: "keyhole-social-tags",
+    transformIndexHtml: (html) => html.replaceAll("__KEYHOLE_SITE__", site),
+  };
+}
+
 export default defineConfig({
-  base: process.env.KEYHOLE_BASE ?? "/",
-  // "owner/repo" of the copy being built, so forks link to themselves.
+  base: BASE,
   define: {
-    __KEYHOLE_REPO__: JSON.stringify(process.env.KEYHOLE_REPO ?? "ishaan2006/keyhole"),
+    __KEYHOLE_REPO__: JSON.stringify(REPO),
     __KEYHOLE_SERVERS__: JSON.stringify(SERVERS),
   },
-  plugins: [csp()],
+  plugins: [csp(), socialTags()],
   build: {
     target: "es2022",
     sourcemap: true,

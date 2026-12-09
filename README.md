@@ -4,9 +4,9 @@
 
 # Keyhole
 
-### “Anyone with the link can view” for private GitHub repos.
+### Share a private repo by link. No server ever sees your token.
 
-Read-only, expiring, revocable. No server needed, no GitHub account to view.
+“Anyone with the link can view” for private GitHub repos. Read-only, expiring, revocable, and no GitHub account needed to view.
 
 [![Test and deploy](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml/badge.svg)](https://github.com/ishaan2006/keyhole/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e0a243)](LICENSE)

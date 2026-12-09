@@ -11,8 +11,29 @@ import { renderPublicRepo, renderShare, resetViewer } from "./ui/viewer";
 const root = document.getElementById("app")!;
 let last: string | undefined;
 
+/**
+ * Only the home page asks to be indexed. Crawlers never see a URL fragment, so
+ * share links can't be indexed anyway; this is a second line of defense for any
+ * crawler that renders the page with a fragment attached.
+ */
+function setIndexable(ok: boolean) {
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+  if (ok) {
+    meta?.remove();
+    return;
+  }
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "robots";
+    document.head.append(meta);
+  }
+  meta.content = "noindex, nofollow";
+}
+
 function route() {
   const hash = location.hash;
+  const r0 = parseHash(hash.startsWith("#/") ? hash : "");
+  setIndexable(r0.kind === "home" && !hash.startsWith("#/demo") && !hash.startsWith("#/tour/"));
 
   if (hash === "#/demo" || hash.startsWith("#/demo/") || hash.startsWith("#/tour/")) {
     resetViewer();
@@ -29,7 +50,7 @@ function route() {
     if (last !== undefined) return;
   }
 
-  const r = parseHash(hash.startsWith("#/") ? hash : "");
+  const r = r0;
   if (r.kind !== "share" && r.kind !== "repo") resetViewer(); // drop any decoded token from memory
 
   if (r.kind === "share") {
