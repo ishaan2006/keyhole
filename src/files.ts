@@ -93,6 +93,11 @@ export function listDir(entries: TreeEntry[], dir: string): DirListing {
 }
 
 /** Pick a README for a directory listing, GitHub-style. */
+/** True for a repository path that stays inside the archive folder when extracted. */
+export function isSafeArchivePath(path: string): boolean {
+  return path !== "" && !path.startsWith("/") && !path.includes("\\") && !path.split("/").some((p) => p === ".." || p === "." || p === "");
+}
+
 export function findReadme(files: TreeEntry[]): TreeEntry | undefined {
   const score = (p: string) => {
     const n = (p.split("/").pop() ?? "").toLowerCase();

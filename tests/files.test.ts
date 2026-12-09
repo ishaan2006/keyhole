@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findReadme, imageMime, languageFor, listDir, looksBinary, resolveRepoLink } from "../src/files";
+import { findReadme, imageMime, isSafeArchivePath, languageFor, listDir, looksBinary, resolveRepoLink } from "../src/files";
 import { parseExpiry } from "../src/github";
 import type { TreeEntry } from "../src/github";
 
@@ -72,5 +72,14 @@ describe("parseExpiry", () => {
     expect(parseExpiry("2026-01-07 00:00:00 -0700")).toBe(Date.UTC(2026, 0, 7, 7) / 1000);
     expect(parseExpiry(null)).toBeUndefined();
     expect(parseExpiry("garbage")).toBeUndefined();
+  });
+});
+
+describe("isSafeArchivePath", () => {
+  it("accepts ordinary nested paths", () => {
+    for (const p of ["a.txt", "src/ui/viewer.ts", ".github/workflows/x.yml", "dir/..hidden", "a/b.c/d"]) expect(isSafeArchivePath(p)).toBe(true);
+  });
+  it("rejects paths that could escape the folder", () => {
+    for (const p of ["", "../evil", "a/../../b", "a/..", "/etc/passwd", "a//b", "./a", "a/./b", "a\\..\\b"]) expect(isSafeArchivePath(p)).toBe(false);
   });
 });

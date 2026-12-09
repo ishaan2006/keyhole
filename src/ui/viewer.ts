@@ -8,6 +8,7 @@ import {
   imageMime,
   isMarkdown,
   isPdf,
+  isSafeArchivePath,
   languageFor,
   listDir,
   looksBinary,
@@ -484,7 +485,7 @@ const ZIP_MAX_FILES = 3000;
 
 async function downloadZip(s: Session, btn: HTMLButtonElement) {
   // Skip any path that could escape the folder when the archive is extracted.
-  const files = s.tree.filter((e) => e.type === "blob" && !e.path.startsWith("/") && !e.path.split("/").some((p) => p === ".." || p === ""));
+  const files = s.tree.filter((e) => e.type === "blob" && isSafeArchivePath(e.path));
   if (files.length > ZIP_MAX_FILES) {
     btn.textContent = `Too many files (${files.length})`;
     btn.disabled = true;
