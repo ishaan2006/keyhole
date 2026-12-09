@@ -232,6 +232,19 @@ test.describe("viewer", () => {
     await expect(page.locator(".cline.line-hit")).toHaveCount(2);
   });
 
+  test("blank lines keep code aligned with its line numbers", async ({ page }) => {
+    await fakes(page);
+    await page.goto(`#/s/${tokenLink}/@main/src/app.ts`);
+    await expect(page.locator(".cline .hljs-keyword").first()).toBeVisible(); // highlighting has run
+    const offsets = await page.evaluate(() => {
+      const lines = [...document.querySelectorAll<HTMLElement>(".cline")];
+      const numbers = [...document.querySelectorAll<HTMLElement>(".gutter .ln")];
+      return lines.map((l, i) => Math.round(l.getBoundingClientRect().top - numbers[i].getBoundingClientRect().top));
+    });
+    expect(offsets.length).toBeGreaterThan(4); // src/app.ts has a blank line 4
+    expect(new Set(offsets).size).toBe(1);
+  });
+
   test("file tree supports keyboard navigation", async ({ page }) => {
     await fakes(page);
     await page.goto(`#/s/${tokenLink}`);

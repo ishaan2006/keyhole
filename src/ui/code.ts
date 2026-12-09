@@ -47,8 +47,11 @@ export function codeBlock(
       const n = start + i;
       const hit = opts.range && n >= opts.range.start && n <= opts.range.end;
       const span = h("span", { class: `cline${hit ? " line-hit" : ""}`, "data-line": String(n) });
-      if (html) span.innerHTML = html[i] ?? "";
-      else span.textContent = line || " ";
+      if (html) {
+        span.innerHTML = html[i] ?? "";
+        // An empty line would collapse to zero height and pull every later line off its number.
+        if (!span.textContent) span.append(" ");
+      } else span.textContent = line || " ";
       return span;
     }));
   };
